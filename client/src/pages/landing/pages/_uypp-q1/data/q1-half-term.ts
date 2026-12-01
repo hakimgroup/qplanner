@@ -7,8 +7,10 @@
  * children who need it" — so they are presented as the pair they are.
  *
  * Both run on evergreen assets that already exist. They are not on this site
- * yet, so the tiles are placeholders that say what is coming; the family voucher
- * set is linked as the SharePoint folder the brief points to.
+ * yet, so the tiles were placeholders; the A-board, window and social images are
+ * now in (from the Figma, 1 Dec 2026). The voucher as sent to patients is still
+ * to come. The family voucher set is linked as the SharePoint folder the brief
+ * points to.
  */
 import {
 	BESPOKE_MYOPIA_OFFER,
@@ -16,6 +18,7 @@ import {
 	Q1_ORDER,
 } from "../../_uypp-q4/links";
 import type { Campaign } from "../../_uypp-q4/types";
+import { q1img } from "../q1";
 import type { RouteDetail } from "../RouteDetails";
 
 export const Q1_HALF_TERM: Campaign = {
@@ -25,6 +28,8 @@ export const Q1_HALF_TERM: Campaign = {
 			id: "myopia",
 			name: "Myopia Management",
 			accent: "#1F5A5E",
+			visual: q1img("q1-myopia.jpg"),
+			visualFit: "cover",
 			body: `<p>Half term is one of the easiest times for parents to book children&rsquo;s eye exams, with no school day to work around. It&rsquo;s the ideal moment to start conversations about myopia management and position your practice as the local expert in children&rsquo;s eye health.</p>
 				<p>Myopia management is more affordable than ever. Remember to bespoke your myopia offer so it reflects your practice&rsquo;s pricing and the options you provide, then lead with it in your half term messaging.</p>
 				<p>Our evergreen half term assets make it simple to promote.</p>`,
@@ -41,17 +46,17 @@ export const Q1_HALF_TERM: Campaign = {
 				{
 					key: "aboard",
 					label: "A-board",
-					items: [{ ph: true, cap: "Evergreen half term A-board — image to come" }],
+					items: [{ img: q1img("q1-ht-myopia-aboard.jpg"), cap: "Evergreen half term A-board" }],
 				},
 				{
 					key: "window",
 					label: "Window",
-					items: [{ ph: true, cap: "Evergreen half term window poster — image to come" }],
+					items: [{ img: q1img("q1-ht-myopia-window.jpg"), cap: "Evergreen half term window poster" }],
 				},
 				{
 					key: "social",
 					label: "Social",
-					items: [{ ph: true, cap: "Evergreen half term social post — image to come" }],
+					items: [{ img: q1img("q1-ht-myopia-social.jpg"), cap: "Evergreen half term social post" }],
 				},
 			],
 		},
@@ -59,6 +64,8 @@ export const Q1_HALF_TERM: Campaign = {
 			id: "family-voucher",
 			name: "Family Voucher",
 			accent: "#B8651B",
+			visual: q1img("q1-half-term.jpg"),
+			visualFit: "cover",
 			body: `<p>February half term is a great time to bring whole families into practice. The family voucher gives parents a simple reason to book eye exams for everyone in one visit, driving exam volume in a traditionally quieter month.</p>
 				<p>The campaign uses our evergreen family voucher assets, so it&rsquo;s ready to go and can be repeated at other half terms through the year.</p>`,
 			note: `<p><strong>Redeeming it.</strong> Make sure your team know how to redeem the voucher in Optix. The code is still to be confirmed.</p>`,
@@ -74,17 +81,17 @@ export const Q1_HALF_TERM: Campaign = {
 				{
 					key: "aboard",
 					label: "A-board",
-					items: [{ ph: true, cap: "Family voucher A-board — image to come" }],
+					items: [{ img: q1img("q1-ht-voucher-aboard.jpg"), cap: "Family voucher A-board" }],
 				},
 				{
 					key: "window",
 					label: "Window",
-					items: [{ ph: true, cap: "Family voucher window poster — image to come" }],
+					items: [{ img: q1img("q1-ht-voucher-window.jpg"), cap: "Family voucher window poster" }],
 				},
 				{
 					key: "social",
 					label: "Social",
-					items: [{ ph: true, cap: "Family voucher social post — image to come" }],
+					items: [{ img: q1img("q1-ht-voucher-social.jpg"), cap: "Family voucher social post" }],
 				},
 				{
 					key: "email",

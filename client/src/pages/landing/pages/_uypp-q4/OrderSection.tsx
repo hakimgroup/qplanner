@@ -81,7 +81,7 @@ export function OrderSection({
 
 				<div className="order__grid" data-count={routes.length > 3 ? "3" : String(routes.length)}>
 					{routes.map((r) => {
-						const shot = r.visual ?? firstImage(r);
+						const shot = r.orderImage ?? r.visual ?? firstImage(r);
 						// A toolkit route orders itself; a Q4 creative route orders the
 						// campaign it belongs to. See Route.order.
 						const anchored = !!cardAction && !!r.order?.href.startsWith("#");

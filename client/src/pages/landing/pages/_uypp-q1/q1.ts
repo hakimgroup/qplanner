@@ -74,6 +74,7 @@ export const Q1_PAGES: ToolkitPage[] = [
 		blurb: "Myopia management and the family voucher. Two evergreen campaigns for a week when parents have no school day to work around.",
 		layer: "toolkit",
 		count: "2 campaigns",
+		image: q1img("q1-half-term.jpg"),
 		cta: "View campaigns",
 	},
 	{
@@ -83,6 +84,7 @@ export const Q1_PAGES: ToolkitPage[] = [
 		blurb: "Our independent eyewear brands, plus Q1 window campaigns with Gotti, Design Eyewear Group and Orgreen.",
 		layer: "toolkit",
 		count: "Independent brands + 3 windows",
+		image: q1img("q1-gotti-precious-objects.jpg"),
 		cta: "View activations",
 	},
 ];

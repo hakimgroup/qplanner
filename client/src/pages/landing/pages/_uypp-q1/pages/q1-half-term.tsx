@@ -45,7 +45,7 @@ export default function Q1HalfTerm() {
 			]}
 			creativeTitle="Two campaigns"
 			creativeLead="Written to be run together: the voucher brings the whole family in, and myopia management is there for the children who need it."
-			artworkLead="Both campaigns use evergreen assets that already exist. Images of them are still to be added here; the family voucher set can be downloaded now."
+			artworkLead="Both campaigns use evergreen assets that already exist. This is how they look on an A-board, in a window and on social. The family voucher set can be downloaded now."
 			orderTitle="Add half term to your plan"
 			orderNote="Add the campaigns to your Marketing Planner. Both are evergreen, so they can go into other school holidays in your 2027 plan as well."
 			orderFootText="February half term dates vary by local authority. Check yours before setting campaign dates."

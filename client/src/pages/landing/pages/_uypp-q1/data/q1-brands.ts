@@ -43,6 +43,9 @@ export const Q1_BRANDS: Campaign = {
 			id: "independent-brands",
 			name: "Independent Eyewear Brands",
 			accent: "#B03A6B",
+			visual: q1img("q1-independent-brands.jpg"),
+			visualFit: "cover",
+			orderImage: q1img("q1-gotti-precious-objects.jpg"),
 			body: `<p>Independent eyewear brands set your practice apart from the high street multiples. In the new year, when patients are looking for a fresh start and something different, they&rsquo;re a strong way to drive conversion and increase average dispense value.</p>
 				<p>They&rsquo;re the perfect partner for our Platform B Q1 campaign, Self-Expression / Look &amp; Feel. Display them alongside the Platform B in-practice materials to bring &ldquo;treat you as an individual&rdquo; to life &mdash; curated, distinctive frames chosen for the patient, not a wall of choice.</p>
 				<p>Showcasing independent brands also reinforces your position as a destination practice with expertly curated collections.</p>`,
@@ -57,7 +60,7 @@ export const Q1_BRANDS: Campaign = {
 					label: "In practice",
 					items: [
 						{ ph: true, cap: "Platform B in-practice materials — to follow" },
-						{ ph: true, cap: "Independent brands display — image to come" },
+						{ img: q1img("q1-gotti-precious-objects.jpg"), cap: "Independent brands display" },
 					],
 				},
 			],

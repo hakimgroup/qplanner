@@ -44,6 +44,9 @@ export interface Route {
 	/** Where a "cover" crop is anchored, as CSS object-position. Centred by default;
 	 *  set it where the subject sits off-centre and the crop would cut through it. */
 	visualPosition?: string;
+	/** The order card's picture, where it should differ from `visual`. Optional;
+	 *  without it the card shows `visual`, then the first real placement image. */
+	orderImage?: string;
 	/** Drives the --route custom property on the page. */
 	accent?: string;
 	/** Retained but not rendered — the placement carousel already lists everything. */
