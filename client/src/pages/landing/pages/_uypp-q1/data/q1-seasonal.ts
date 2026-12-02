@@ -6,13 +6,13 @@
  * truth, what it carries, a tone of voice and a way to bring it to life, and the
  * same five headings on both is what makes them comparable.
  *
- * There is no artwork yet. The brief says "Artwork and full campaign information
- * to follow" on all three seasonal slides, so the frames and tiles are
- * placeholders, labelled as such, and nothing here describes creative that does
- * not exist.
+ * The brief said "Artwork and full campaign information to follow" on all three
+ * seasonal slides. The first artwork for both platforms came in through the
+ * Figma on 2 December 2026 and fills the route frames, tiles and order cards.
  */
 import { Q1_ORDER } from "../../_uypp-q4/links";
 import type { Campaign } from "../../_uypp-q4/types";
+import { q1img } from "../q1";
 import type { RouteDetail } from "../RouteDetails";
 
 export const Q1_SEASONAL: Campaign = {
@@ -22,6 +22,8 @@ export const Q1_SEASONAL: Campaign = {
 			id: "platform-a",
 			name: "Platform A: Clinical Care",
 			accent: "#1F5A5E",
+			visual: q1img("q1-pa-todo-window.jpg"),
+			orderImage: q1img("q1-pa-todo-aboard-screen.jpg"),
 			body: `<p><strong>Clinical / Technical Care: &ldquo;Because we care for you.&rdquo;</strong> Personal, uncompromised clinical care.</p>
 				<p>People settle &mdash; for okay lenses, okay advice, and self-served answers off a supermarket shelf. Independents don&rsquo;t compromise on time, expertise or attention. With us, a number becomes a name.</p>
 				<p>It positions your practice as the place for care that the supermarket and the multiples can&rsquo;t match: more time, more expertise and more attention for every patient. Best for practices who want to grow eye exam volume, myopia management, dry eye and lens upgrades.</p>`,
@@ -35,8 +37,8 @@ export const Q1_SEASONAL: Campaign = {
 					key: "artwork",
 					label: "Artwork",
 					items: [
-						{ ph: true, cap: "Platform A campaign artwork — to follow" },
-						{ ph: true, cap: "Platform A in-practice materials — to follow" },
+						{ img: q1img("q1-pa-todo-aboard-screen.jpg"), cap: "Platform A campaign artwork" },
+						{ img: q1img("q1-pa-wellness-aboard-screen.jpg"), cap: "Platform A in-practice materials" },
 					],
 				},
 			],
@@ -45,6 +47,8 @@ export const Q1_SEASONAL: Campaign = {
 			id: "platform-b",
 			name: "Platform B: Self-Expression",
 			accent: "#B03A6B",
+			visual: q1img("q1-pb-softer-side.jpg"),
+			orderImage: q1img("q1-pb-matter-of-taste-window.jpg"),
 			body: `<p><strong>Self-Expression / Look &amp; Feel: &ldquo;Treat you as an individual.&rdquo;</strong> Personal styling, personal shopper, personal care. You deserve more&hellip;</p>
 				<p>Choice is overwhelming: around 64% of people feel overwhelmed by it, and around 74% abandon a purchase because of it. People don&rsquo;t want a wall of frames. They want someone with taste and care to put the right four in front of them &mdash; affordable luxury, and an experience with a dopamine hit.</p>
 				<p><strong>The headline claim is curation and guidance: being chosen for, not choosing alone.</strong> Best for practices who want to drive conversion and ADV, and set the practice apart with premium and independent ranges.</p>`,
@@ -58,8 +62,8 @@ export const Q1_SEASONAL: Campaign = {
 					key: "artwork",
 					label: "Artwork",
 					items: [
-						{ ph: true, cap: "Platform B campaign artwork — to follow" },
-						{ ph: true, cap: "Platform B in-practice materials — to follow" },
+						{ img: q1img("q1-pb-wild-playful-window.jpg"), cap: "Platform B campaign artwork" },
+						{ img: q1img("q1-pb-matter-of-taste-window.jpg"), cap: "Platform B in-practice materials" },
 					],
 				},
 			],

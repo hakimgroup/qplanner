@@ -59,7 +59,7 @@ export const Q1_BRANDS: Campaign = {
 					key: "instore",
 					label: "In practice",
 					items: [
-						{ ph: true, cap: "Platform B in-practice materials — to follow" },
+						{ img: q1img("q1-pb-matter-of-taste-window.jpg"), cap: "Platform B in-practice materials" },
 						{ img: q1img("q1-gotti-precious-objects.jpg"), cap: "Independent brands display" },
 					],
 				},

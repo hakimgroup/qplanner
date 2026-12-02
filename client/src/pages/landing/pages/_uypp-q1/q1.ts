@@ -65,6 +65,7 @@ export const Q1_PAGES: ToolkitPage[] = [
 		blurb: "The two platforms behind our seasonal campaigns: clinical care, and self-expression. Both say what independents do that the high street can't.",
 		layer: "toolkit",
 		count: "2 platforms · artwork to follow",
+		image: q1img("q1-pb-matter-of-taste-window.jpg"),
 		cta: "See both platforms",
 	},
 	{

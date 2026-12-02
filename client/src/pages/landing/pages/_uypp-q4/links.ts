@@ -143,24 +143,21 @@ export const FESTIVE_ORDER = {
 /**
  * Q1 2027 Focus Toolkit destinations, keyed by the route that orders them.
  *
- * Every one of these is the planner itself, not a campaign card, and that is
- * deliberate. The Q1 brief links "Planner" on all twelve content slides to the
- * same URL — `?campaign=729bef72-…`, which is the Q4 Festive card, carried over
- * from the festive deck. Wiring Q1 buttons to it would open a Christmas campaign
- * from a half term page. The catalogue held no cards named for the Q1 platforms,
- * half term, the family voucher or independent brands when this was written
- * (23 November 2026), so each resolves to the dashboard until its card exists.
- *
- * Replace each `PLANNER_HOME` with `planner("<uuid>")` as the cards are created.
- * That is the only edit needed; the pages read from here.
+ * The Q1 brief linked every slide to the Q4 Festive card, carried over from the
+ * festive deck, so these started as the planner itself. The campaign cards for
+ * both platforms, myopia management and the family voucher were supplied on
+ * 2 December 2026. `planner` stays the dashboard: the Get ready page opens the
+ * whole Planner, not one campaign.
  */
 export const Q1_ORDER = {
 	planner: PLANNER_HOME,
-	platformA: PLANNER_HOME,
-	platformB: PLANNER_HOME,
-	myopia: PLANNER_HOME,
-	familyVoucher: PLANNER_HOME,
-	independentBrands: PLANNER_HOME,
+	// Campaign cards supplied by Mike Renzulli in the Figma, 2 December 2026.
+	platformA: planner("1f63e918-5aff-4b3b-979c-450fe082b770"),
+	platformB: planner("c4697f53-d450-49e0-83c9-35c0bae1cc1b"),
+	myopia: planner("7c2c1524-0db6-49b8-a29c-72e47e9eff0f"),
+	familyVoucher: planner("9d9675e8-8736-431f-9ce0-c0004e825e68"),
+	// Independent brands are ordered through Platform B, as in the Figma.
+	independentBrands: planner("c4697f53-d450-49e0-83c9-35c0bae1cc1b"),
 } as const;
 
 /** The evergreen family voucher assets, as linked from the Q1 brief. A SharePoint

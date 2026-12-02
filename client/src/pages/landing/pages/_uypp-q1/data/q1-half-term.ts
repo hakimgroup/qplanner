@@ -8,8 +8,8 @@
  *
  * Both run on evergreen assets that already exist. They are not on this site
  * yet, so the tiles were placeholders; the A-board, window and social images are
- * now in (from the Figma, 1 Dec 2026). The voucher as sent to patients is still
- * to come. The family voucher set is linked as the SharePoint folder the brief
+ * now in (from the Figma, 1 Dec 2026). The "voucher as sent to patients"
+ * tile was removed in the Figma on 2 December 2026. The family voucher set is linked as the SharePoint folder the brief
  * points to.
  */
 import {
@@ -92,11 +92,6 @@ export const Q1_HALF_TERM: Campaign = {
 					key: "social",
 					label: "Social",
 					items: [{ img: q1img("q1-ht-voucher-social.jpg"), cap: "Family voucher social post" }],
-				},
-				{
-					key: "email",
-					label: "Email and SMS",
-					items: [{ ph: true, cap: "The voucher, as sent to patients — image to come" }],
 				},
 			],
 		},
