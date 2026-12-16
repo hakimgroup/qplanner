@@ -20,7 +20,7 @@ import {
 	IconClock,
 	IconInfoCircle,
 } from "@tabler/icons-react";
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { format } from "date-fns";
 import { activityColors } from "@/shared/shared.const";
 import { toLower } from "lodash";
@@ -39,12 +39,16 @@ import AssetsPicker, {
 import CreativePicker, {
 	CreativeItem,
 } from "@/pages/notificationsCenter/practiceRespondModal/CreativePicker";
+import PaidSocialAddTick from "@/paidSocial/components/PaidSocialAddTick";
+import type { PaidSocialAddCandidate } from "@/paidSocial/paidSocial.models";
 
 export type SubmitChoicesResult = {
 	chosenCreative: string | null;
 	creativeAnswer: string | null;
 	finalAssets: any;
 	note: string | null;
+	// Only when `paidSocialCandidate` is given: "Add paid social to this campaign" was ticked.
+	addPaidSocial?: boolean;
 };
 
 interface Props {
@@ -66,6 +70,9 @@ interface Props {
 	defaultCreative?: { url: string; label?: string };
 	preselectAssets?: boolean;
 	initialNote?: string;
+	// The campaign being added: offers "Add paid social to this campaign"
+	// where paid social applies. Left out, nothing about paid social shows.
+	paidSocialCandidate?: PaidSocialAddCandidate | null;
 
 	// Actions
 	loading?: boolean;
@@ -87,6 +94,7 @@ export default function SubmitChoicesModal({
 	defaultCreative,
 	preselectAssets = false,
 	initialNote = "",
+	paidSocialCandidate,
 	loading = false,
 	submitLabel = "Submit Campaign",
 	onSubmit,
@@ -102,18 +110,31 @@ export default function SubmitChoicesModal({
 	const [selectedCreative, setSelectedCreative] = useState<string | null>(null);
 	const [creativeAnswer, setCreativeAnswer] = useState<string>("");
 	const [note, setNote] = useState<string>(initialNote);
+	const [addPaidSocial, setAddPaidSocial] = useState(false);
 
+	// Start afresh each time the pop-up OPENS, and only then. The callers build
+	// a new `assets` object on every render of their own (for instance when the
+	// browser tab is shown again and the sign-in is re-read), and starting
+	// afresh on those wiped everything the practice had already chosen.
+	const wasOpened = useRef(false);
 	useEffect(() => {
-		if (!opened) return;
-		setAssetsState(
-			preselectAssets
-				? initAssetsStatePreselected(assets)
-				: initAssetsState(assets),
-		);
-		setSelectedCreative(null);
-		setCreativeAnswer("");
-		setNote(initialNote);
+		if (opened && !wasOpened.current) {
+			setAssetsState(
+				preselectAssets
+					? initAssetsStatePreselected(assets)
+					: initAssetsState(assets),
+			);
+			setSelectedCreative(null);
+			setCreativeAnswer("");
+			setNote(initialNote);
+		}
+		wasOpened.current = opened;
 	}, [opened, assets, preselectAssets, initialNote]);
+
+	// Unticked every time the pop-up opens (cleared on open and on close).
+	useEffect(() => {
+		setAddPaidSocial(false);
+	}, [opened]);
 
 	const showCreativePicker = creatives.length > 0;
 	const creativeRequired = showCreativePicker;
@@ -150,6 +171,7 @@ export default function SubmitChoicesModal({
 			creativeAnswer: creativeAnswer.trim() || null,
 			finalAssets,
 			note: note.trim() || null,
+			...(paidSocialCandidate ? { addPaidSocial } : {}),
 		});
 	};
 
@@ -356,6 +378,15 @@ export default function SubmitChoicesModal({
 						be able to review and approve the artwork once it's ready.
 					</Text>
 				</Alert>
+
+				{paidSocialCandidate && (
+					<PaidSocialAddTick
+						candidate={paidSocialCandidate}
+						checked={addPaidSocial}
+						onChange={setAddPaidSocial}
+						disabled={loading}
+					/>
+				)}
 
 				<GradientDivider />
 

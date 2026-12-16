@@ -31,7 +31,7 @@ import {
 	IconNotes,
 } from "@tabler/icons-react";
 import GradientDivider from "@/components/gradientDivider/GradientDivider";
-import { useCallback, useContext, useMemo, useState } from "react";
+import { useCallback, useContext, useEffect, useMemo, useState } from "react";
 import CampaignDates from "@/components/campaignDates/CampaignDates";
 import { isValid as isValidDate } from "date-fns";
 import { toast } from "sonner";
@@ -48,6 +48,7 @@ import BriefFileUpload from "./BriefFileUpload";
 import AppContext from "@/shared/AppContext";
 import { updateState } from "@/shared/shared.utilities";
 import { useIsMobile } from "@/shared/shared.hooks";
+import PaidSocialAddTick from "@/paidSocial/components/PaidSocialAddTick";
 
 type DateRange = { from: Date | null; to: Date | null };
 
@@ -154,6 +155,13 @@ const Bespoke = ({
 	// Uploading state (mutation.isPending only covers the RPC, not uploads)
 	const [uploading, setUploading] = useState(false);
 	const busy = uploading || creating;
+
+	// "Add paid social to this campaign": unticked every time the form opens
+	// (cleared on open and on close).
+	const [addPaidSocial, setAddPaidSocial] = useState(false);
+	useEffect(() => {
+		setAddPaidSocial(false);
+	}, [opened]);
 
 	const form = useForm<{
 		title: string;
@@ -282,6 +290,7 @@ const Bespoke = ({
 				reference_links: [],
 				selectedAssets: finalAssets,
 				brief,
+				addPaidSocial,
 			},
 			{
 				onSuccess: () => {
@@ -659,6 +668,13 @@ const Bespoke = ({
 							{...form.getInputProps("notes")}
 						/>
 					</Stack>
+
+					<PaidSocialAddTick
+						candidate={{ isBespoke: true, to: form.values.dateRange.to }}
+						checked={addPaidSocial}
+						onChange={setAddPaidSocial}
+						disabled={busy}
+					/>
 
 					<Flex justify="flex-end" gap={8}>
 						<StyledButton onClick={handleCancel} disabled={busy}>

@@ -1,0 +1,40 @@
+// A campaign and the paid social campaign that goes with it stand out from
+// every other row as ONE block: a violet tint on both rows, a violet rail
+// down the left edge, a violet line above and below, and no line between
+// the two.
+//
+// The classes are put on AG Grid's row elements (rowClassRules in
+// PlansTable.tsx). A row has one element per column area (the main columns
+// and the pinned Actions column): the tint and the lines go on all of them,
+// the rail only on the main one, so it is drawn once at the far left of the
+// table. Hovering and ticking a row still show: AG Grid draws those over
+// the row's own colour.
+
+$rail: inset 4px 0 0 0 var(--mantine-color-violet-5);
+$top-line: inset 0 1px 0 0 var(--mantine-color-violet-3);
+
+:global(.ag-row).pairParent,
+:global(.ag-row).pairChild {
+  // violet.5 at 13% over the table's near-white.
+  background-color: rgba(132, 94, 247, 0.13);
+}
+
+// The campaign: the line above the block, and nothing between it and its
+// paid social campaign.
+:global(.ag-row).pairParent {
+  border-bottom-color: transparent;
+  box-shadow: $top-line;
+}
+
+// The paid social campaign: the line that closes the block.
+:global(.ag-row).pairChild {
+  border-bottom-color: var(--mantine-color-violet-3);
+}
+
+:global(.ag-center-cols-container) :global(.ag-row).pairParent {
+  box-shadow: $rail, $top-line;
+}
+
+:global(.ag-center-cols-container) :global(.ag-row).pairChild {
+  box-shadow: $rail;
+}

@@ -1,5 +1,5 @@
 // hooks/useNotificationOpen.ts
-import { useState, useEffect } from "react";
+import { useCallback, useState, useEffect } from "react";
 import { useDisclosure } from "@mantine/hooks";
 import { toast } from "sonner";
 
@@ -15,6 +15,9 @@ import StaleNotificationModal from "./StaleNotificationModal";
 import PracticeApprovalModal from "./practiceRespondModal/PracticeApprovalModal";
 import ActorNotificationModal from "./ActorNotificationModal";
 
+// Used ONCE, by NotificationOpenProvider. The bell and the notifications page
+// reach it through useNotificationOpener(), so there is one pop-up for the
+// whole planner, whichever of them was clicked.
 export function useNotificationOpen() {
 	// which notification are we interacting with right now?
 	const [activeNotification, setActiveNotification] =
@@ -122,33 +125,56 @@ export function useNotificationOpen() {
 		open,
 	]);
 
-	// click handler from the list
-	function handleOpenNotification(n: NotificationRow, isAdminView: boolean) {
-		try {
-			// mark which card is being opened (for spinner UI)
-			setOpeningId(n.id);
+	// click handler from the list (stable, so the screens that use it through
+	// the provider do not re-render for nothing)
+	const handleOpenNotification = useCallback(
+		(n: NotificationRow, _isAdminView: boolean) => {
+			try {
+				// mark which card is being opened (for spinner UI)
+				setOpeningId(n.id);
 
-			// IMPORTANT FIX:
-			// always create a new object reference so React treats it
-			// as a state change, even if it's "the same" notification
-			setActiveNotification({ ...n });
+				// IMPORTANT FIX:
+				// always create a new object reference so React treats it
+				// as a state change, even if it's "the same" notification
+				setActiveNotification({ ...n });
 
-			// (if something blows up mid-flight we'll clear below in catch)
-		} catch {
-			toast.error("Couldn't open notification");
-			setOpeningId(null);
-		}
-	}
+				// (if something blows up mid-flight we'll clear below in catch)
+			} catch {
+				toast.error("Couldn't open notification");
+				setOpeningId(null);
+			}
+		},
+		[],
+	);
 
-	// rendered modal
-	function NotificationModalRenderer() {
+	// Closing also forgets the notification. While one stayed "active" after
+	// its pop-up was closed, its selection query stayed subscribed, and a
+	// re-fetch of it (which react-query does when the network comes back)
+	// ran the effect above again and re-opened the pop-up by itself.
+	// Forgetting it also means the next opening always reads the status afresh.
+	const handleClose = useCallback(() => {
+		close();
+		setActiveNotification(null);
+		setModalVariant(null);
+		setSelectionData(null);
+		setOpeningId(null);
+	}, [close]);
+
+	// The open modal, or null. A plain function that NotificationOpenProvider
+	// CALLS ({renderNotificationModal()}): it must not be mounted as a component.
+	// It is a new function on every render, so as a component React would throw
+	// the open modal away and rebuild it on every re-render, losing typed
+	// feedback. Each element is keyed by its notification, so a pop-up never
+	// carries what was chosen for one notification over to another.
+	function renderNotificationModal() {
 		if (!opened || !activeNotification || !modalVariant) return null;
 
 		if (modalVariant === "practiceRespond") {
 			return (
 				<PracticeRespondModal
+					key={activeNotification.id}
 					opened={opened}
-					onClose={close}
+					onClose={handleClose}
 					notification={activeNotification}
 				/>
 			);
@@ -157,8 +183,9 @@ export function useNotificationOpen() {
 		if (modalVariant === "adminReview") {
 			return (
 				<AdminReviewSubmissionModal
+					key={activeNotification.id}
 					opened={opened}
-					onClose={close}
+					onClose={handleClose}
 					notification={activeNotification}
 					selection={selectionData}
 				/>
@@ -168,8 +195,9 @@ export function useNotificationOpen() {
 		if (modalVariant === "practiceApproval") {
 			return (
 				<PracticeApprovalModal
+					key={activeNotification.id}
 					opened={opened}
-					onClose={close}
+					onClose={handleClose}
 					notification={activeNotification}
 				/>
 			);
@@ -178,8 +206,9 @@ export function useNotificationOpen() {
 		if (modalVariant === "adminConfirmed") {
 			return (
 				<AdminConfirmedModal
+					key={activeNotification.id}
 					opened={opened}
-					onClose={close}
+					onClose={handleClose}
 					notification={activeNotification}
 					selection={selectionData}
 				/>
@@ -189,8 +218,9 @@ export function useNotificationOpen() {
 		if (modalVariant === "adminFeedback") {
 			return (
 				<AdminFeedbackModal
+					key={activeNotification.id}
 					opened={opened}
-					onClose={close}
+					onClose={handleClose}
 					notification={activeNotification}
 					selection={selectionData}
 				/>
@@ -200,8 +230,9 @@ export function useNotificationOpen() {
 		if (modalVariant === "actor") {
 			return (
 				<ActorNotificationModal
+					key={activeNotification.id}
 					opened={opened}
-					onClose={close}
+					onClose={handleClose}
 					notification={activeNotification}
 				/>
 			);
@@ -209,8 +240,9 @@ export function useNotificationOpen() {
 
 		return (
 			<StaleNotificationModal
+				key={activeNotification.id}
 				opened={opened}
-				onClose={close}
+				onClose={handleClose}
 				notification={activeNotification}
 				selection={selectionData}
 			/>
@@ -225,7 +257,8 @@ export function useNotificationOpen() {
 
 	return {
 		handleOpenNotification,
-		NotificationModalRenderer,
+		closeNotification: handleClose,
+		renderNotificationModal,
 		openingId,
 		isOpening,
 	};

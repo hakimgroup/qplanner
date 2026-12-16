@@ -23,6 +23,7 @@ import Edit from "../Edit";
 import { isEmpty } from "lodash";
 import { status } from "@/filters.json";
 import Event from "@/components/campaignsSetup/event/Event";
+import PaidSocialButton from "@/paidSocial/components/PaidSocialButton";
 import { useIsMobile } from "@/shared/shared.hooks";
 import { bookingYear, planningYears } from "@/shared/planningYears";
 
@@ -586,6 +587,7 @@ export default function CampaignTimeline({
 						<Group gap={10}>
 							<Bespoke />
 							<Event />
+							<PaidSocialButton />
 						</Group>
 					)}
 				</Flex>

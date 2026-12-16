@@ -48,7 +48,7 @@ Two surfaces support managing the list:
 - A yellow star column is pinned to the left of the practices directory table (super-admins only).
 - Filled yellow star = starred / on your POI list. Outline gray star = not on your list.
 - Click the icon to toggle. The toggle calls the same RPCs as the dedicated page.
-- Default sort puts starred practices at the top.
+- Default sort puts starred practices at the top. If you sort by another column, that sort stays when you star or unstar a practice.
 
 ## Data model
 

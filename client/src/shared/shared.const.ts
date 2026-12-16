@@ -42,6 +42,7 @@ export const sourceColors = {
   [SelectionsSource.Manual]: "#57606f",
   [SelectionsSource.Quick]: "#8e44ad",
   [SelectionsSource.Guided]: "#10ac84",
+  [SelectionsSource.PaidSocial]: "#d6336c",
 };
 
 export const userRoleColors = {

@@ -94,6 +94,10 @@
     {
       "label": "Admin",
       "value": "admin"
+    },
+    {
+      "label": "Paid social",
+      "value": "paid_social"
     }
   ],
   "tiers": [

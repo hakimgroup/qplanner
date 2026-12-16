@@ -18,6 +18,7 @@ export enum AppRoutes {
   UberallHealth = "uberall-health",
   PracticesOfInterest = "practices-of-interest",
   BugReports = "bug-reports",
+  PaidSocial = "paid-social",
   FAQs = "/faqs",
   NotificationsCenter = "/notifications-center",
   Conversations = "/conversations",
@@ -112,6 +113,20 @@ export enum RPCFunctions {
   CloseBugReport = "close_bug_report",
   ReopenBugReport = "reopen_bug_report",
   DeleteBugReport = "delete_bug_report",
+  PaidSocialState = "paid_social_state",
+  PaidSocialLinks = "paid_social_links",
+  PaidSocialFinishSetup = "paid_social_finish_setup",
+  PaidSocialSaveBrief = "paid_social_save_brief",
+  PaidSocialDiscardBrief = "paid_social_discard_brief",
+  PaidSocialSubmit = "paid_social_submit",
+  PaidSocialAdminMeta = "paid_social_admin_meta",
+  PaidSocialAccessQueue = "paid_social_access_queue",
+  PaidSocialSetAccess = "paid_social_set_access",
+  PaidSocialAdminCampaigns = "paid_social_admin_campaigns",
+  PaidSocialSaveResults = "paid_social_save_results",
+  PaidSocialUpdateSettings = "paid_social_update_settings",
+  PaidSocialExcludedCampaigns = "paid_social_excluded_campaigns",
+  PaidSocialSetCampaignExcluded = "paid_social_set_campaign_excluded",
 }
 
 export enum UserRoles {
@@ -147,6 +162,7 @@ export enum SelectionsSource {
   Quick = "quick",
   Guided = "guided",
   Admin = "admin",
+  PaidSocial = "paid_social",
 }
 
 export enum SelectionTier {

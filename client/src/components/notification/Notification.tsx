@@ -37,7 +37,7 @@ import {
 	useScopedPractices,
 	usePracticesOfInterest,
 } from "@/shared/PracticesOfInterestProvider";
-import { useNotificationOpen } from "@/pages/notificationsCenter/useNotificationOpen.hook";
+import { useNotificationOpener } from "@/pages/notificationsCenter/NotificationOpenProvider";
 import { useAuth } from "@/shared/AuthProvider";
 
 /**
@@ -126,18 +126,16 @@ const Notification = () => {
     asPractice,
     practiceIds: isPoiActive ? poiPracticeIds : null});
 
-  // modal / open flow hook
-  const {
-    handleOpenNotification,
-    NotificationModalRenderer,
-    openingId,
-    isOpening} = useNotificationOpen();
+  // Opening a notification: shared with the notifications page. The pop-up
+  // itself lives in NotificationOpenProvider, not in this bell, because the
+  // top bar swaps one bell for another when the window changes width.
+  const { handleOpenNotification, openingId, isOpening } =
+    useNotificationOpener();
 
   // derive unread count
   const unreadCount = (notifications || []).filter((n) => !n.read_at).length;
 
   return (
-    <>
       <Menu shadow="md" width={320} position="bottom-end">
         <Menu.Target>
           <Indicator
@@ -345,10 +343,6 @@ const Notification = () => {
           </Stack>
         </Menu.Dropdown>
       </Menu>
-
-      {/* Mount the modal(s) here so they're available globally in the navbar */}
-      <NotificationModalRenderer />
-    </>
   );
 };
 

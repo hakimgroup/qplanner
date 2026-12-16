@@ -33,6 +33,88 @@ interface DateSlot {
 	end?: string;
 }
 
+// The brief is jsonb from the notification payload; nothing in it can be
+// trusted to have the type the shape below claims. A throw here would stop the
+// whole admin email, so every brief value is read through these guards.
+
+/** A plain object (not null, not an array), else null. */
+function asRecord(v: unknown): Record<string, unknown> | null {
+	return v !== null && typeof v === "object" && !Array.isArray(v)
+		? (v as Record<string, unknown>)
+		: null;
+}
+
+/** Strings as they are, finite numbers as digits, anything else "". */
+function asText(v: unknown): string {
+	if (typeof v === "string") return v;
+	if (typeof v === "number" && Number.isFinite(v)) return String(v);
+	return "";
+}
+
+/** The value when it is an array, else []. */
+function asList(v: unknown): unknown[] {
+	return Array.isArray(v) ? v : [];
+}
+
+/** File entries with a link; anything else is skipped. */
+function readFiles(v: unknown): { name: string; url: string }[] {
+	const files: { name: string; url: string }[] = [];
+	for (const raw of asList(v)) {
+		const f = asRecord(raw);
+		const url = asText(f?.url);
+		if (!url) continue;
+		files.push({ name: asText(f?.name) || url, url });
+	}
+	return files;
+}
+
+/** Date slots that are objects with at least one readable part. */
+function readSlots(v: unknown): { date: string; start: string; end: string }[] {
+	const slots: { date: string; start: string; end: string }[] = [];
+	for (const raw of asList(v)) {
+		const s = asRecord(raw);
+		if (!s) continue;
+		const slot = { date: asText(s.date), start: asText(s.start), end: asText(s.end) };
+		if (slot.date || slot.start || slot.end) slots.push(slot);
+	}
+	return slots;
+}
+
+/** A flow value for display: primitives through String(); objects and arrays dropped. */
+function flowValue(v: unknown): string {
+	if (typeof v === "string") return v.trim();
+	if (typeof v === "number") return Number.isFinite(v) ? String(v) : "";
+	if (typeof v === "boolean") return String(v);
+	return "";
+}
+
+/** `brief.flow.sections` with at least one readable item (generic; paid social writes them). */
+function readFlowSections(
+	flow: Record<string, unknown> | null,
+): { title: string; items: { label: string; value: string }[] }[] {
+	const sections: { title: string; items: { label: string; value: string }[] }[] = [];
+	for (const raw of asList(flow?.sections)) {
+		const section = asRecord(raw);
+		if (!section) continue;
+		const items: { label: string; value: string }[] = [];
+		for (const rawItem of asList(section.items)) {
+			const item = asRecord(rawItem);
+			if (!item) continue;
+			const value = flowValue(item.value);
+			if (value) items.push({ label: flowValue(item.label), value });
+		}
+		if (items.length > 0) sections.push({ title: flowValue(section.title), items });
+	}
+	return sections;
+}
+
+/** "MMM d" style date, or the raw text when it is not a date (never throws). */
+function safeFormat(value: unknown, pattern: string): string {
+	const text = asText(value);
+	const d = new Date(text);
+	return text && !Number.isNaN(d.getTime()) ? format(d, pattern) : text;
+}
+
 /** "17:30" -> "5:30 PM". Passes through anything not in HH:mm form. */
 function to12Hour(t?: string): string {
 	if (!t) return "";
@@ -62,6 +144,8 @@ interface BespokeBriefShape {
 	on_the_day?: string;
 	pr?: boolean;
 	date_slots?: DateSlot[];
+	// Generic journey data (e.g. paid social); only `label` and `sections` are read here.
+	flow?: unknown;
 }
 
 interface AssetsSubmittedEmailProps {
@@ -99,38 +183,45 @@ export const AssetsSubmittedEmail = ({
 }: AssetsSubmittedEmailProps) => {
 	const reviewUrl = `${appUrl}/notifications-center`;
 
-	const briefNarrative: [string, string | undefined][] = brief
+	const b = asRecord(brief);
+	const briefNarrative: [string, string][] = b
 		? [
-				["Purpose", brief.purpose],
-				["About the audience", brief.audience_notes],
-				["Offers, promotions & CTA", brief.offers_cta],
-				["Look & feel", brief.look_and_feel],
-				["What to avoid", brief.what_to_avoid],
-				["Theme", brief.theme],
-				["Brands", brief.brands],
-				["Exclusive discounts", brief.discounts],
-				["On the day", brief.on_the_day],
-				["Other deliverable", brief.other_deliverable],
-				["PR", brief.pr === undefined ? undefined : brief.pr ? "Yes" : "No"],
+				["Purpose", asText(b.purpose)],
+				["About the audience", asText(b.audience_notes)],
+				["Offers, promotions & CTA", asText(b.offers_cta)],
+				["Look & feel", asText(b.look_and_feel)],
+				["What to avoid", asText(b.what_to_avoid)],
+				["Theme", asText(b.theme)],
+				["Brands", asText(b.brands)],
+				["Exclusive discounts", asText(b.discounts)],
+				["On the day", asText(b.on_the_day)],
+				["Other deliverable", asText(b.other_deliverable)],
+				["PR", b.pr === true ? "Yes" : b.pr === false ? "No" : ""],
 			]
 		: [];
-	const dateSlots = brief?.date_slots ?? [];
-	const briefFileGroups: [string, BriefFile[] | undefined][] = brief
+	const dateSlots = readSlots(b?.date_slots);
+	const briefFileGroups: [string, BriefFile[]][] = b
 		? [
-				["Content", brief.content_files],
-				["Imagery", brief.imagery_files],
-				["Design examples & references", brief.example_files],
+				["Content", readFiles(b.content_files)],
+				["Imagery", readFiles(b.imagery_files)],
+				["Design examples & references", readFiles(b.example_files)],
 			]
 		: [];
+	const flow = asRecord(b?.flow);
+	const flowSections = readFlowSections(flow);
+	const flowLabel = flowValue(flow?.label);
 	const hasBrief =
-		briefNarrative.some(([, v]) => (v ?? "").trim()) ||
-		briefFileGroups.some(([, f]) => (f?.length ?? 0) > 0) ||
-		dateSlots.length > 0;
+		briefNarrative.some(([, v]) => v.trim()) ||
+		briefFileGroups.some(([, f]) => f.length > 0) ||
+		dateSlots.length > 0 ||
+		flowSections.length > 0;
+	const briefTitle =
+		flowSections.length > 0 && flowLabel ? `${flowLabel} brief` : "Campaign Brief";
 
 	// Count assets with quantities
-	const digitalWithQty = assets?.digitalAssets?.filter(a => a.quantity && a.quantity > 0) || [];
-	const printedWithQty = assets?.printedAssets?.filter(a => a.quantity && a.quantity > 0) || [];
-	const externalWithQty = assets?.externalPlacements?.filter(a => a.quantity && a.quantity > 0) || [];
+	const digitalWithQty = asList(assets?.digitalAssets).filter((a: any) => a?.quantity && a.quantity > 0) as AssetItem[];
+	const printedWithQty = asList(assets?.printedAssets).filter((a: any) => a?.quantity && a.quantity > 0) as AssetItem[];
+	const externalWithQty = asList(assets?.externalPlacements).filter((a: any) => a?.quantity && a.quantity > 0) as AssetItem[];
 	const totalAssets = digitalWithQty.length + printedWithQty.length + externalWithQty.length;
 
 	return (
@@ -190,7 +281,7 @@ export const AssetsSubmittedEmail = ({
 							<Text style={campaignName_style}>{campaignName}</Text>
 							<Text style={categoryBadge}>{campaignCategory}</Text>
 							<Text style={dateRange}>
-								{format(new Date(fromDate), "MMM d")} - {format(new Date(toDate), "MMM d, yyyy")}
+								{safeFormat(fromDate, "MMM d")} - {safeFormat(toDate, "MMM d, yyyy")}
 							</Text>
 						</Section>
 
@@ -203,7 +294,23 @@ export const AssetsSubmittedEmail = ({
 
 						{hasBrief && (
 							<Section style={selectionBox}>
-								<Text style={sectionTitle}>Campaign Brief</Text>
+								<Text style={sectionTitle}>{briefTitle}</Text>
+
+								{flowSections.map((section, si) => (
+									<React.Fragment key={`fs-${si}`}>
+										{section.title && (
+											<Text style={assetCategoryLabel}>{section.title}</Text>
+										)}
+										<ul style={assetList}>
+											{section.items.map((item, ii) => (
+												<li key={`fs-${si}-${ii}`} style={assetItem}>
+													{item.label ? <strong>{item.label}: </strong> : null}
+													{item.value}
+												</li>
+											))}
+										</ul>
+									</React.Fragment>
+								))}
 
 								{dateSlots.length > 0 && (
 									<>
@@ -222,7 +329,7 @@ export const AssetsSubmittedEmail = ({
 								)}
 
 								{briefNarrative
-									.filter(([, v]) => (v ?? "").trim())
+									.filter(([, v]) => v.trim())
 									.map(([label, v]) => (
 										<React.Fragment key={label}>
 											<Text style={assetCategoryLabel}>{label}</Text>
@@ -231,12 +338,12 @@ export const AssetsSubmittedEmail = ({
 									))}
 
 								{briefFileGroups
-									.filter(([, files]) => (files?.length ?? 0) > 0)
+									.filter(([, files]) => files.length > 0)
 									.map(([label, files]) => (
 										<React.Fragment key={label}>
 											<Text style={assetCategoryLabel}>{label}</Text>
 											<ul style={assetList}>
-												{files!.map((f, i) => (
+												{files.map((f, i) => (
 													<li key={`bf-${i}`} style={assetItem}>
 														<Link href={f.url}>
 															{f.name || f.url}

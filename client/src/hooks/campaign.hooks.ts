@@ -13,9 +13,10 @@ import { useAuth } from "@/shared/AuthProvider";
 import { usePractice } from "@/shared/PracticeProvider";
 import { ActorNotificationType, DatabaseTables, RPCFunctions } from "@/shared/shared.models";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { format } from "date-fns";
+import { format, isValid } from "date-fns";
 import { toast } from "sonner";
 import { sendActorEmail, sendNotificationEmail } from "@/api/emails";
+import { usePaidSocial } from "@/paidSocial/PaidSocialProvider";
 
 /**
  * Check if a practice has been onboarded (received their onboarding summary email).
@@ -289,12 +290,15 @@ export const useCreateBespokeSelectionV3 = () => {
   const qc = useQueryClient();
   const { activePracticeId } = usePractice();
   const { user } = useAuth();
+  const { startAfterAdd: startPaidSocialAfterAdd } = usePaidSocial();
 
   return useMutation({
     mutationFn: async (
       input: CreateBespokeInput & {
         selectedAssets?: any | null;
         brief?: BespokeBrief;
+        /** "Add paid social to this campaign" was ticked: start its brief after the add. */
+        addPaidSocial?: boolean;
       }
     ) => {
       if (!activePracticeId) {
@@ -347,8 +351,27 @@ export const useCreateBespokeSelectionV3 = () => {
       };
     },
 
-    onSuccess: async ({ selectionId, notificationId, name, from, to }) => {
+    onSuccess: async ({ selectionId, notificationId, name, from, to }, input) => {
       toast.success(`"${name}" added to your plan`);
+
+      // Paid social ticked: its brief opens once this add's pop-up has closed.
+      // Wrapped so it can never stop the add's own refreshes and emails below.
+      if (input?.addPaidSocial === true) {
+        try {
+          if (selectionId && name && isValid(from) && isValid(to)) {
+            startPaidSocialAfterAdd({
+              selectionId,
+              name,
+              from: format(from, "yyyy-MM-dd"),
+              to: format(to, "yyyy-MM-dd"),
+              isBespoke: true,
+              status: "inProgress",
+            });
+          }
+        } catch (err) {
+          console.error("[Paid social] start after bespoke add failed:", err);
+        }
+      }
 
       qc.invalidateQueries({
         queryKey: [DatabaseTables.CampaignsCatalog],

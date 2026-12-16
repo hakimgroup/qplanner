@@ -80,7 +80,10 @@ const PracticesTable = ({ practices, loading }: Props) => {
 							lockPinned: true,
 							valueGetter: (p: any) =>
 								poiPracticeIdSet.has(p.data?.id) ? 1 : 0,
-							sort: "desc" as const,
+							// The starting sort only (starred first). `sort` would be
+							// re-applied on every rebuild of these columns (each click
+							// on a star), on top of a sort chosen on another column.
+							initialSort: "desc" as const,
 							cellStyle: {
 								display: "flex",
 								alignItems: "center",

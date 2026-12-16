@@ -24,7 +24,7 @@ import {
 } from "@tabler/icons-react";
 import CampaignDates from "../campaignDates/CampaignDates";
 import StyledButton from "../styledButton/StyledButton";
-import { useContext, useEffect, useMemo, useState } from "react";
+import { useContext, useEffect, useMemo, useRef, useState } from "react";
 import {
   differenceInCalendarDays,
   format,
@@ -81,13 +81,19 @@ const Edit = ({ opened = false, closeModal, selection: s }: EditProps) => {
   });
   const [notes, setNotes] = useState<string>(s?.notes ?? "");
 
-  // Seed state from incoming selection when opened/selection changes
+  // Seed the form from the selection each time the drawer OPENS, and only
+  // then. `s` is a new object on every render of the card or row that owns this
+  // drawer (when the browser tab is shown again, for instance), and seeding on
+  // those threw away the dates and notes being typed.
+  const wasOpened = useRef(false);
   useEffect(() => {
-    if (!s) return;
-    const from = s.selection_from_date ? new Date(s.selection_from_date) : null;
-    const to = s.selection_to_date ? new Date(s.selection_to_date) : null;
-    setCampaign({ dateRange: { from, to } });
-    setNotes(s.notes ?? "");
+    if (opened && !wasOpened.current && s) {
+      const from = s.selection_from_date ? new Date(s.selection_from_date) : null;
+      const to = s.selection_to_date ? new Date(s.selection_to_date) : null;
+      setCampaign({ dateRange: { from, to } });
+      setNotes(s.notes ?? "");
+    }
+    wasOpened.current = opened;
   }, [s, opened]);
 
   const { mutate: updateSelection, isPending: saving } =

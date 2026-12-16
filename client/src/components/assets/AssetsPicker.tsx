@@ -12,8 +12,10 @@ import {
 	useMantineTheme,
 } from "@mantine/core";
 import { IconMinus, IconPlus } from "@tabler/icons-react";
+import { useRef } from "react";
 import { AssetItem, AssetOption, Assets } from "@/models/general.models";
 import { formatGBP } from "@/shared/shared.utilities";
+import { stripOldPaidSocialLine } from "@/paidSocial/paidSocial.logic";
 
 export type EditableAsset = AssetItem & {
 	chosenOptionLabel?: string | null;
@@ -63,10 +65,16 @@ export function initAssetsState(baseAssets: Assets | undefined): AssetsState {
 // each item (the admin's "include this in the practice's choices" flag).
 // If no items are flagged in any bucket, fall back to the full set so
 // practices aren't presented with an empty picker.
+// `hidePaidSocialLine` (paid social switched on) drops the old "Paid Social
+// Media" line FIRST, so the full-set fallback below cannot bring it back.
 export function filterToAdminCuratedAssets(
-	baseAssets: Assets | undefined,
+	assets: Assets | undefined,
+	opts?: { hidePaidSocialLine?: boolean },
 ): Assets | undefined {
-	if (!baseAssets) return baseAssets;
+	if (!assets) return assets;
+	const baseAssets = opts?.hidePaidSocialLine
+		? stripOldPaidSocialLine(assets)
+		: assets;
 
 	const curate = (list: AssetItem[] | undefined): AssetItem[] =>
 		(list ?? []).filter((a) => a.userSelected === true);
@@ -239,6 +247,11 @@ type Props = {
 
 type Bucket = keyof AssetsState;
 
+const assetKey = (bucket: Bucket, name: string) => `${bucket}-${name}`;
+
+const isSelected = (asset: EditableAsset) =>
+	!!asset.userSelected && (asset.quantity ?? 0) > 0;
+
 export default function AssetsPicker({
 	value,
 	onChange,
@@ -246,7 +259,22 @@ export default function AssetsPicker({
 }: Props) {
 	const T = useMantineTheme();
 
+	// The assets someone has taken back to 0 in this picker (with −, or by
+	// unticking "Remove this asset"). Such a card keeps the room of its tick box
+	// (see renderAssetCard), so it does not get shorter under the pointer. It is
+	// noted at the moment of the click, not worked out from `value`: the pop-up
+	// that owns the picker can show the choices of its previous opening for one
+	// frame before it starts afresh, and those must not leave empty room behind.
+	const takenBackToZero = useRef<Set<string>>(new Set());
+	const noteTakenBackToZero = (bucket: Bucket, name: string) => {
+		const asset = value[bucket]?.find((it) => it.name === name);
+		if (asset && isSelected(asset)) {
+			takenBackToZero.current.add(assetKey(bucket, name));
+		}
+	};
+
 	function toggleAssetSelected(bucket: Bucket, name: string, checked: boolean) {
+		if (!checked) noteTakenBackToZero(bucket, name);
 		onChange({
 			...value,
 			[bucket]: value[bucket].map((it) => {
@@ -267,6 +295,8 @@ export default function AssetsPicker({
 	}
 
 	function decQty(bucket: Bucket, name: string) {
+		const current = value[bucket]?.find((it) => it.name === name);
+		if ((current?.quantity ?? 0) <= 1) noteTakenBackToZero(bucket, name);
 		onChange({
 			...value,
 			[bucket]: value[bucket].map((it) => {
@@ -320,13 +350,11 @@ export default function AssetsPicker({
 		});
 	}
 
-	const QuantityRow = ({
-		bucket,
-		asset,
-	}: {
-		bucket: Bucket;
-		asset: EditableAsset;
-	}) => {
+	// The three helpers below are called as plain functions, not mounted as
+	// components. Defined in here they are new functions on every render, so as
+	// components React would throw away and rebuild every asset card on each
+	// click, which lost keyboard focus and made a long pop-up jump its scroll.
+	const renderQuantityRow = (bucket: Bucket, asset: EditableAsset) => {
 		const disableQtyForCard =
 			asset.type === "card" && !asset.chosenOptionLabel;
 
@@ -371,17 +399,16 @@ export default function AssetsPicker({
 		);
 	};
 
-	const AssetCard = ({
-		bucket,
-		asset,
-	}: {
-		bucket: Bucket;
-		asset: EditableAsset;
-	}) => {
-		const selected = asset.userSelected && (asset.quantity ?? 0) > 0;
+	const renderAssetCard = (bucket: Bucket, asset: EditableAsset) => {
+		const selected = isSelected(asset);
+		// Taken back to 0 in this picker: the tick box below stays in the
+		// layout, hidden, so the card keeps its height.
+		const keepTickRoom =
+			!selected && takenBackToZero.current.has(assetKey(bucket, asset.name));
 
 		return (
 			<Card
+				key={assetKey(bucket, asset.name)}
 				withBorder
 				radius="md"
 				px="md"
@@ -401,19 +428,61 @@ export default function AssetsPicker({
 								{describeAssetPrice(asset)}
 							</Text>
 						</Stack>
-						{selected && (
-							<Badge variant="light" color="indigo">
-								Selected
-							</Badge>
-						)}
+						{/* Always rendered, visible only when selected: its width stays
+						    reserved, so a long name wraps the same way before and after
+						    and the + and − buttons do not move on the first press. */}
+						<Badge
+							variant="light"
+							color="indigo"
+							aria-hidden={!selected}
+							style={{ visibility: selected ? "visible" : "hidden" }}
+						>
+							Selected
+						</Badge>
 					</Group>
 
-					{selected && (
+					{asset.type === "card" &&
+						asset.options &&
+						asset.options.length > 0 && (
+							<Select
+								label={
+									<Text size="xs" fw={500} c="gray.8">
+										Choose an option
+									</Text>
+								}
+								size="xs"
+								radius="md"
+								// null, not "": it is what makes the Select clear its text
+								// when the option is taken away again (quantity back to 0).
+								value={asset.chosenOptionLabel ?? null}
+								placeholder="Select an option"
+								data={asset.options.map((opt: AssetOption) => ({
+									value: opt.label,
+									label: `${opt.label} — ${formatGBP(opt.value)}`,
+								}))}
+								onChange={(val) => {
+									if (val) chooseOption(bucket, asset.name, val);
+								}}
+							/>
+						)}
+
+					{renderQuantityRow(bucket, asset)}
+
+					{/* Under the quantity row, not above it: it only appears once the
+					    asset is selected, and above the row it pushed the + and −
+					    buttons away from under the pointer on the first press.
+					    Once it has appeared it keeps its room: taking the asset back
+					    to 0 hides it instead of removing it, because a card that got
+					    shorter moved everything under the pointer when the pop-up
+					    was scrolled to its end. Hidden this way it cannot be
+					    clicked, tabbed to, or read out. */}
+					{(selected || keepTickRoom) && (
 						<Checkbox
 							size="xs"
 							radius="xl"
 							color="blue.3"
-							checked={asset.userSelected}
+							style={selected ? undefined : { visibility: "hidden" }}
+							checked={!!asset.userSelected}
 							label={
 								<Text size="xs">
 									{asset.userSelected
@@ -431,31 +500,6 @@ export default function AssetsPicker({
 						/>
 					)}
 
-					{asset.type === "card" &&
-						asset.options &&
-						asset.options.length > 0 && (
-							<Select
-								label={
-									<Text size="xs" fw={500} c="gray.8">
-										Choose an option
-									</Text>
-								}
-								size="xs"
-								radius="md"
-								value={asset.chosenOptionLabel ?? ""}
-								placeholder="Select an option"
-								data={asset.options.map((opt: AssetOption) => ({
-									value: opt.label,
-									label: `${opt.label} — ${formatGBP(opt.value)}`,
-								}))}
-								onChange={(val) => {
-									if (val) chooseOption(bucket, asset.name, val);
-								}}
-							/>
-						)}
-
-					<QuantityRow bucket={bucket} asset={asset} />
-
 					{asset?.note && (
 						<Text size="xs" fw={600} c="teal.9">
 							{asset.note}
@@ -466,15 +510,11 @@ export default function AssetsPicker({
 		);
 	};
 
-	const AssetSection = ({
-		title,
-		bucket,
-		list,
-	}: {
-		title: string;
-		bucket: Bucket;
-		list: EditableAsset[];
-	}) => (
+	const renderAssetSection = (
+		title: string,
+		bucket: Bucket,
+		list: EditableAsset[],
+	) => (
 		<Stack gap={8}>
 			<Text fw={700} size="sm">
 				{title}
@@ -485,13 +525,7 @@ export default function AssetsPicker({
 				</Text>
 			) : (
 				<SimpleGrid cols={{ base: 1, sm: 2 }} spacing="sm">
-					{list.map((asset) => (
-						<AssetCard
-							key={`${bucket}-${asset.name}`}
-							bucket={bucket}
-							asset={asset}
-						/>
-					))}
+					{list.map((asset) => renderAssetCard(bucket, asset))}
 				</SimpleGrid>
 			)}
 		</Stack>
@@ -499,23 +533,14 @@ export default function AssetsPicker({
 
 	return (
 		<Stack gap={20}>
-			<AssetSection
-				title="Printed Assets"
-				bucket="printedAssets"
-				list={value.printedAssets}
-			/>
-			<AssetSection
-				title="Digital Assets"
-				bucket="digitalAssets"
-				list={value.digitalAssets}
-			/>
-			{showExternal && (
-				<AssetSection
-					title="Additional Placements"
-					bucket="externalPlacements"
-					list={value.externalPlacements}
-				/>
-			)}
+			{renderAssetSection("Printed Assets", "printedAssets", value.printedAssets)}
+			{renderAssetSection("Digital Assets", "digitalAssets", value.digitalAssets)}
+			{showExternal &&
+				renderAssetSection(
+					"Additional Placements",
+					"externalPlacements",
+					value.externalPlacements,
+				)}
 		</Stack>
 	);
 }

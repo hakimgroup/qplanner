@@ -21,6 +21,7 @@ import {
 	IconPlus,
 	IconSend,
 	IconShare3,
+	IconSpeakerphone,
 } from "@tabler/icons-react";
 import { useDisclosure } from "@mantine/hooks";
 import StyledButton from "@/components/styledButton/StyledButton";
@@ -47,6 +48,14 @@ import clsx from "clsx";
 import { format } from "date-fns";
 import { useSearchParams } from "react-router-dom";
 import { toast } from "sonner";
+import { usePaidSocial } from "@/paidSocial/PaidSocialProvider";
+import {
+	isPaidSocialRow,
+	paidSocialParentIdOf,
+	parentRefFromCampaign,
+} from "@/paidSocial/paidSocial.logic";
+import PaidSocialStatus from "@/paidSocial/components/PaidSocialStatus";
+import PaidSocialRowExtras from "@/paidSocial/components/PaidSocialRowExtras";
 
 const CampaignCard = (c: Campaign) => {
 	const [viewMode, setViewMode] = useState("view");
@@ -55,10 +64,37 @@ const CampaignCard = (c: Campaign) => {
 		useDisclosure(false);
 	const [draftSubmitOpen, setDraftSubmitOpen] = useState(false);
 	const {
-		state: { filters },
+		state: { filters, allCampaigns },
+		unfilteredCampaigns,
 	} = useContext(AppContext);
 	const isSelections = filters.userSelectedTab === UserTabModes.Selected;
 	const isDraft = c.status === SelectionStatus.Draft;
+
+	// Paid social: its own status words on a paid social campaign; the
+	// "add paid social" line on other campaigns in My Plan.
+	const paidSocial = usePaidSocial();
+	const isPaidSocial = isPaidSocialRow(c);
+	const paidSocialStatus = isPaidSocial ? paidSocial.statusFor(c) : null;
+	const flowParentName = (c.brief as { flow?: { parent?: { name?: unknown } } } | null | undefined)
+		?.flow?.parent?.name;
+	const paidSocialBrief = isPaidSocial
+		? paidSocial.briefForSelection(c.selection_id)
+		: undefined;
+	const paidSocialParentName = isPaidSocial
+		? typeof flowParentName === "string" && flowParentName.trim()
+			? flowParentName.trim()
+			: paidSocialBrief?.parent_snapshot?.name ?? null
+		: null;
+	// The campaign it went with may have been removed since (the link is then
+	// cleared); without the paid social state, look for it among every loaded
+	// row (a filter that hides that campaign has not removed it).
+	const paidSocialParentId = isPaidSocial ? paidSocialParentIdOf(c) : null;
+	const paidSocialStillLinked = paidSocialBrief
+		? !!paidSocialBrief.parent_selection_id
+		: !!paidSocialParentId &&
+			(unfilteredCampaigns ?? allCampaigns?.data ?? []).some(
+				(x) => x?.selection_id === paidSocialParentId
+			);
 	const validCreatives = c.creatives?.filter((cr) => cr.url?.trim()) ?? [];
 
 	// A catalog campaign can be booked once per year: offer the years still open.
@@ -74,6 +110,7 @@ const CampaignCard = (c: Campaign) => {
 		chosenCreative: string | null;
 		finalAssets: any;
 		note: string | null;
+		addPaidSocial?: boolean;
 	}) => {
 		if (!c.selection_id) return;
 		submitDraft(
@@ -83,6 +120,7 @@ const CampaignCard = (c: Campaign) => {
 				assets: result.finalAssets,
 				note: result.note,
 				campaignName: c.name,
+				addPaidSocial: result.addPaidSocial,
 			},
 			{
 				onSuccess: () => setDraftSubmitOpen(false),
@@ -105,6 +143,9 @@ const CampaignCard = (c: Campaign) => {
 	useEffect(() => {
 		// Only the Browse card (one per campaign) answers, not each booking.
 		if (c.is_bespoke || c.is_event || c.is_primary === false) return;
+		// Not while the list is re-fetching: if it comes back different the cards
+		// are rebuilt, and a drawer opened now would vanish with the link used up.
+		if (allCampaigns?.loading) return;
 		const target = searchParams.get("campaign");
 		if (target && target === c.id) {
 			setViewMode("view");
@@ -115,7 +156,7 @@ const CampaignCard = (c: Campaign) => {
 			setSearchParams(next, { replace: true });
 		}
 		// eslint-disable-next-line react-hooks/exhaustive-deps
-	}, [c.id]);
+	}, [c.id, allCampaigns?.loading]);
 
 	const handleShare = async (e: React.MouseEvent) => {
 		e.stopPropagation();
@@ -181,7 +222,13 @@ const CampaignCard = (c: Campaign) => {
 				mih={mih}
 				onClick={open}
 			>
-				<Stack gap={15}>
+				{/* With paid social on, My Plan cards carry one more line, so keep
+				    room for the absolutely positioned footer buttons below it.
+				    Unchanged (no padding) when paid social is off. */}
+				<Stack
+					gap={15}
+					pb={paidSocial.enabled && c.selected && isSelections ? 55 : undefined}
+				>
 					<Flex
 						justify={"space-between"}
 						align={"center"}
@@ -200,19 +247,39 @@ const CampaignCard = (c: Campaign) => {
 									{c?.event_type}
 								</Text>
 							</Group>
+						) : isPaidSocial ? (
+							<Stack gap={2}>
+								<Badge
+									color="violet"
+									variant="light"
+									leftSection={<IconSpeakerphone size={13} />}
+								>
+									Paid social
+								</Badge>
+								{paidSocialParentName && (
+									<Text size="xs" c="gray.6" lineClamp={1}>
+										{paidSocialStillLinked
+										? `↳ for ${paidSocialParentName}`
+										: `Was alongside ${paidSocialParentName}`}
+									</Text>
+								)}
+							</Stack>
 						) : (
 							<Box />
 						)}
 						<Group gap={6} align="center">
-							{c.selected && (
-								<Status
-									status={
-										!isSelections && c.status !== SelectionStatus.Draft
-											? SelectionStatus.OnPlan
-											: c.status
-									}
-								/>
-							)}
+							{c.selected &&
+								(paidSocialStatus ? (
+									<PaidSocialStatus status={paidSocialStatus} />
+								) : (
+									<Status
+										status={
+											!isSelections && c.status !== SelectionStatus.Draft
+												? SelectionStatus.OnPlan
+												: c.status
+										}
+									/>
+								))}
 							{!isSelections && bookedYears.length > 0 && (
 								<Tooltip label="Years this campaign is on your plan" withArrow>
 									<Badge variant="light" color="gray" radius="sm">
@@ -271,6 +338,11 @@ const CampaignCard = (c: Campaign) => {
 								: formatRecurringWindow(c.availability)}
 						</Text>
 					</Stack>
+
+					{/* Not in the absolutely positioned footer, so it never overlaps the buttons. */}
+					{c.selected && isSelections && !isPaidSocial && (
+						<PaidSocialRowExtras parent={parentRefFromCampaign(c)} variant="card" />
+					)}
 
 					<Stack gap={5}>
 						<Text size="xs" fw={500} c={"blue.3"}>
@@ -404,9 +476,16 @@ const CampaignCard = (c: Campaign) => {
 				description={c.description ?? null}
 				fromDate={c.selection_from_date ?? null}
 				toDate={c.selection_to_date ?? null}
-				assets={filterToAdminCuratedAssets(c.assets)}
+				assets={filterToAdminCuratedAssets(c.assets, {
+					hidePaidSocialLine: paidSocial.enabled,
+				})}
 				creatives={validCreatives}
 				preselectAssets={false}
+				paidSocialCandidate={{
+					campaignId: c.id ?? null,
+					isBespoke: false,
+					to: c.selection_to_date ?? null,
+				}}
 				loading={submittingDraft}
 				submitLabel="Send to Design Team"
 				onSubmit={handleSubmitDraft}

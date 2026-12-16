@@ -32,6 +32,7 @@ export default defineConfig({
           { text: 'Bespoke Campaigns', link: '/workflow/bespoke-campaigns' },
           { text: 'Status Transitions', link: '/workflow/status-transitions' },
           { text: 'Comments', link: '/workflow/comments' },
+          { text: 'Paid Social', link: '/workflow/paid-social' },
         ],
       },
       {
@@ -44,6 +45,7 @@ export default defineConfig({
           { text: 'Practices of Interest', link: '/admin/practices-of-interest' },
           { text: 'Bug Reports', link: '/admin/bug-reports' },
           { text: 'Uberall Integration', link: '/admin/uberall' },
+          { text: 'Paid Social', link: '/admin/paid-social' },
         ],
       },
       {

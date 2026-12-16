@@ -49,6 +49,19 @@ When a user clicks a notification, the `useNotificationOpen` hook determines whi
 
 For `requested` and `awaitingApproval` notifications, the hook checks if the selection's **current status** still matches the notification type. If the status has changed (e.g., someone else already confirmed), a "stale notification" modal is shown instead.
 
+The status is read afresh every time a notification is opened. A notification can outlive its campaign (there is no foreign key on `notifications.selection_id`); when the campaign row is gone the read simply returns nothing, and the modal opens with what the notification itself carries (or the "stale notification" modal for `requested` / `awaitingApproval`).
+
+### One modal for the whole app
+
+The hook is called in one place only: `NotificationOpenProvider` (`client/src/pages/notificationsCenter/NotificationOpenProvider.tsx`, mounted in `App.tsx`). The provider renders the modal; the notification bell and the Notifications Center list open a notification through `useNotificationOpener()`, which gives them `handleOpenNotification`, `openingId` and `isOpening`.
+
+- There is never more than one notification modal, whichever bell or list was clicked.
+- The modal does not depend on the bell that opened it. The top bar renders a different bell for desktop and phone widths, so a modal kept inside the bell was lost when the window changed width.
+- Closing a modal also forgets its notification, so nothing can re-open it later (a network reconnect used to).
+- The modal closes when the user leaves the page (the path changes). A change to the query string alone leaves it open.
+
+Anything new that lists notifications should use `useNotificationOpener()` rather than calling `useNotificationOpen()` itself.
+
 ## Tables
 
 | Table                     | Purpose                                |

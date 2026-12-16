@@ -24,6 +24,14 @@ import { FeedbackReminderEmail } from "../emails/FeedbackReminderEmail";
 import { FeedbackEscalationEmail } from "../emails/FeedbackEscalationEmail";
 import { BugReportEmail } from "../emails/BugReportEmail";
 import {
+	PaidSocialAccessCheckEmail,
+	PaidSocialAccessCheckEmailProps,
+} from "../emails/PaidSocialAccessCheckEmail";
+import {
+	PaidSocialAccessProblemEmail,
+	PaidSocialAccessProblemEmailProps,
+} from "../emails/PaidSocialAccessProblemEmail";
+import {
 	signFeedbackToken,
 	verifyFeedbackToken,
 } from "../lib/feedbackToken";
@@ -624,6 +632,16 @@ app.post("/send-notification-email", async (req: Request, res: Response) => {
 		let recipientEmails: string[] = [];
 		let eligibleUsers: any[] = [];
 
+		// Paid social: the contact in Settings (the person who runs the ads) is
+		// emailed about every new paid social brief as well, whatever their own
+		// notification setting. null for every other notification, and for a
+		// God Mode resend, which names its own recipients.
+		const paidSocialContact = overrideEmails
+			? null
+			: await paidSocialBriefContact(notification);
+		// Recipients who are not in eligibleUsers (for the email log).
+		const extraLogRecipients: Array<{ email: string; id: string | null }> = [];
+
 		if (overrideEmails) {
 			// God Mode resend: explicit recipient list, bypasses notification_targets
 			recipientEmails = overrideEmails;
@@ -636,29 +654,52 @@ app.post("/send-notification-email", async (req: Request, res: Response) => {
 				.select("user_id")
 				.eq("notification_id", notificationId);
 
+			// The contact's planner user, if they have one (for the email log).
+			let contactUserId: string | null = null;
+
 			if (targetsError || !targets || targets.length === 0) {
 				console.log("[Notification Email] No targets for notification:", notificationId);
-				return res.status(200).json({ message: "No recipients", sent: 0 });
+				if (!paidSocialContact) {
+					return res.status(200).json({ message: "No recipients", sent: 0 });
+				}
+			} else {
+				// 4. Get user emails from allowed_users
+				const userIds = targets.map((t: any) => t.user_id).filter(Boolean);
+				const { data: users, error: usersError } = await supabase
+					.from("allowed_users")
+					.select("id, email, first_name, email_notifications_enabled")
+					.in("id", userIds);
+
+				if (usersError || !users || users.length === 0) {
+					console.log("[Notification Email] No valid users found");
+					if (!paidSocialContact) {
+						return res.status(200).json({ message: "No valid recipients", sent: 0 });
+					}
+				} else {
+					// Filter out admins who opted out of email notifications (practice users always receive)
+					eligibleUsers = notification.audience === "admins"
+						? users.filter((u: any) => u.email_notifications_enabled !== false)
+						: users;
+
+					recipientEmails = eligibleUsers.map((u: any) => u.email).filter(Boolean);
+
+					if (paidSocialContact) {
+						const contactUser = users.find(
+							(u: any) => lowerEmail(u.email) === lowerEmail(paidSocialContact)
+						);
+						contactUserId = contactUser?.id ?? null;
+					}
+				}
 			}
 
-			// 4. Get user emails from allowed_users
-			const userIds = targets.map((t: any) => t.user_id).filter(Boolean);
-			const { data: users, error: usersError } = await supabase
-				.from("allowed_users")
-				.select("id, email, first_name, email_notifications_enabled")
-				.in("id", userIds);
-
-			if (usersError || !users || users.length === 0) {
-				console.log("[Notification Email] No valid users found");
-				return res.status(200).json({ message: "No valid recipients", sent: 0 });
+			// Added once: not again if the contact already gets it as an admin.
+			if (
+				paidSocialContact &&
+				!recipientEmails.some((e) => lowerEmail(e) === lowerEmail(paidSocialContact))
+			) {
+				recipientEmails.push(paidSocialContact);
+				extraLogRecipients.push({ email: paidSocialContact, id: contactUserId });
 			}
-
-			// Filter out admins who opted out of email notifications (practice users always receive)
-			eligibleUsers = notification.audience === "admins"
-				? users.filter((u: any) => u.email_notifications_enabled !== false)
-				: users;
-
-			recipientEmails = eligibleUsers.map((u: any) => u.email).filter(Boolean);
 		}
 
 		if (recipientEmails.length === 0) {
@@ -694,22 +735,33 @@ app.post("/send-notification-email", async (req: Request, res: Response) => {
 			// Assets Submitted email
 			emailType = "assets_submitted";
 			emailSubject = `${practice.name} submitted choices for ${payload.name || "campaign"}`;
-			emailHtml = await render(
-				AssetsSubmittedEmail({
-					practiceName: practice.name,
-					practiceId: practice.id,
-					campaignName: payload.name || "Campaign",
-					campaignCategory: payload.category || "Campaign",
-					fromDate: payload.from_date,
-					toDate: payload.to_date,
-					chosenCreative: payload.chosen_creative,
-					assets: payload.assets || {},
-					note: payload.note,
-					brief: payload.brief || null,
-					appUrl,
-					selectionId: notification.selection_id,
-				})
-			);
+			const submittedProps = {
+				practiceName: practice.name,
+				practiceId: practice.id,
+				campaignName: payload.name || "Campaign",
+				campaignCategory: payload.category || "Campaign",
+				fromDate: payload.from_date,
+				toDate: payload.to_date,
+				chosenCreative: payload.chosen_creative,
+				assets: payload.assets || {},
+				note: payload.note,
+				brief: payload.brief || null,
+				appUrl,
+				selectionId: notification.selection_id,
+			};
+			// A malformed brief must never stop the admin email: render it again
+			// without the brief section so the submission still reaches the team.
+			try {
+				emailHtml = await render(AssetsSubmittedEmail(submittedProps));
+			} catch (renderErr: any) {
+				console.error(
+					`[Notification Email] AssetsSubmittedEmail render failed for ${notificationId}; sending without the brief:`,
+					renderErr
+				);
+				emailHtml = await render(
+					AssetsSubmittedEmail({ ...submittedProps, brief: null })
+				);
+			}
 		} else if (notification.type === "confirmed") {
 			// Assets Confirmed email
 			emailType = "assets_confirmed";
@@ -773,19 +825,65 @@ app.post("/send-notification-email", async (req: Request, res: Response) => {
 		const finalRecipients = testEmailOverride || process.env.TEST_EMAIL_OVERRIDE ? [testEmailOverride || process.env.TEST_EMAIL_OVERRIDE] : recipientEmails;
 
 		const attemptedAt = new Date().toISOString();
-		const { data: sendData, error: sendError } = await resend.emails.send({
+		let { data: sendData, error: sendError } = await resend.emails.send({
 			from: "HG Planner <noreply@planner.hakimgroup.io>",
 			to: finalRecipients,
 			subject: emailSubject,
 			html: emailHtml,
 		});
 
+		// The paid social contact's address must never cost the admins their
+		// email. If Resend REFUSED a send that included the contact (a fault
+		// in the request, such as an address it will not take), it is sent
+		// once more to the others alone, and the contact's row is logged as
+		// failed with the reason. Not after a network or server fault: the
+		// first send may have gone out, and a second would be a duplicate.
+		// Not when a test override is in use either: then the contact's
+		// address was never in the send.
+		let contactSendError: string | null = null;
+		const usingTestOverride = !!(testEmailOverride || process.env.TEST_EMAIL_OVERRIDE);
+		if (
+			sendError &&
+			isRefusedByResend(sendError) &&
+			extraLogRecipients.length > 0 &&
+			!usingTestOverride
+		) {
+			const withoutContact = recipientEmails.filter(
+				(e) => !extraLogRecipients.some((x) => lowerEmail(x.email) === lowerEmail(e))
+			);
+			if (withoutContact.length > 0) {
+				const retry = await resend.emails.send({
+					from: "HG Planner <noreply@planner.hakimgroup.io>",
+					to: withoutContact,
+					subject: emailSubject,
+					html: emailHtml,
+				});
+				if (!retry.error) {
+					console.error(
+						"[Notification Email] The send that included the paid social contact was refused; sent to the others without it:",
+						sendError
+					);
+					contactSendError = sendError.message;
+					sendData = retry.data;
+					sendError = null;
+				} else {
+					console.error(
+						"[Notification Email] The second send, without the paid social contact, failed as well:",
+						retry.error
+					);
+				}
+			}
+		}
+
 		// Build a unified log-recipient list that works in both modes:
 		// - normal mode: use eligibleUsers (has user_id)
 		// - override mode (god mode): just emails, no user_id
 		const logRecipients: Array<{ email: string; id: string | null }> = overrideEmails
 			? overrideEmails.map((e) => ({ email: e, id: null }))
-			: eligibleUsers.map((u: any) => ({ email: u.email, id: u.id }));
+			: [
+					...eligibleUsers.map((u: any) => ({ email: u.email, id: u.id })),
+					...extraLogRecipients,
+				];
 
 		if (sendError) {
 			console.error("[Notification Email] Send error:", sendError);
@@ -815,6 +913,10 @@ app.post("/send-notification-email", async (req: Request, res: Response) => {
 		// 7. Log successful send
 		const resendMessageId = (sendData as any)?.id ?? null;
 		for (const user of logRecipients) {
+			// Left out of the second send (see above): its row says so.
+			const leftOut =
+				contactSendError !== null &&
+				extraLogRecipients.some((x) => lowerEmail(x.email) === lowerEmail(user.email));
 			await supabase.from("notification_emails_log").insert({
 				notification_id: notificationId,
 				email_type: emailType,
@@ -825,18 +927,21 @@ app.post("/send-notification-email", async (req: Request, res: Response) => {
 				practice_name: practice.name,
 				campaign_name: payload.name,
 				actor_user_id: notification.actor_user_id,
-				status: "sent",
+				status: leftOut ? "failed" : "sent",
+				...(leftOut ? { error_message: contactSendError } : {}),
 				payload,
 				attempt_source: "server",
 				attempted_at: attemptedAt,
-				sent_at: new Date().toISOString(),
-				resend_message_id: resendMessageId,
+				...(leftOut
+					? {}
+					: { sent_at: new Date().toISOString(), resend_message_id: resendMessageId }),
 				subject: emailSubject,
 			});
 		}
 
-		console.log(`[Notification Email] Sent ${emailType} to ${recipientEmails.length} recipients (resend_id=${resendMessageId})`);
-		return res.status(200).json({ sent: recipientEmails.length, emailType, resend_message_id: resendMessageId });
+		const sentCount = recipientEmails.length - (contactSendError !== null ? extraLogRecipients.length : 0);
+		console.log(`[Notification Email] Sent ${emailType} to ${sentCount} recipients (resend_id=${resendMessageId})`);
+		return res.status(200).json({ sent: sentCount, emailType, resend_message_id: resendMessageId });
 	} catch (error: any) {
 		console.error("[Notification Email] Unexpected error:", error);
 		return res.status(500).json({ error: error.message });
@@ -3421,6 +3526,36 @@ app.get("/preview-email/:logId", async (req: Request, res: Response): Promise<an
 						} as any)
 					);
 					break;
+				// Paid social: the payload IS the template props stored at send time.
+				case "paid_social_access_check":
+				case "paid_social_access_reminder":
+					html = await render(
+						PaidSocialAccessCheckEmail({
+							kind:
+								row.email_type === "paid_social_access_reminder"
+									? "reminder"
+									: "new_check",
+							practices: Array.isArray(payload.practices) ? payload.practices : [],
+							slaWorkingDays:
+								typeof payload.slaWorkingDays === "number"
+									? payload.slaWorkingDays
+									: null,
+							appUrl: payload.appUrl || appUrl,
+						})
+					);
+					break;
+				case "paid_social_access_problem":
+					html = await render(
+						PaidSocialAccessProblemEmail({
+							practiceName: payload.practiceName ?? practiceName,
+							practiceId: payload.practiceId ?? "",
+							note: payload.note ?? null,
+							contactName: payload.contactName ?? null,
+							contactEmail: payload.contactEmail ?? null,
+							appUrl: payload.appUrl || appUrl,
+						})
+					);
+					break;
 				default:
 					html = `<pre style="font-family:monospace;padding:16px;color:#444;">Preview not supported for email_type: ${row.email_type}\n\nPayload:\n${JSON.stringify(payload, null, 2)}</pre>`;
 			}
@@ -3700,6 +3835,576 @@ const uberallReconcileHandler = async (req: Request, res: Response): Promise<any
 };
 app.get(["/reconcile-uberall", "/api/reconcile-uberall"], uberallReconcileHandler);
 app.post(["/reconcile-uberall", "/api/reconcile-uberall"], uberallReconcileHandler);
+
+// ============================================================================
+// Paid social — access-check emails
+// ============================================================================
+// Recipients, wording and the "already emailed?" state all come from the
+// database through service-role-only SQL functions (paid_social_claim_* /
+// paid_social_release_*). The request body only names the practice and the
+// kind of email, so a caller can never choose who gets mailed or what it says.
+
+const PAID_SOCIAL_FROM = "HG Planner <noreply@planner.hakimgroup.io>";
+const UUID_RE =
+	/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+const lowerEmail = (v: unknown): string =>
+	String(v ?? "")
+		.trim()
+		.toLowerCase();
+
+const looksLikeEmail = (v: unknown): boolean =>
+	/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(String(v ?? "").trim());
+
+// Stricter test for an optional reply-to address (the help contact is free
+// text): one plain address, nothing Resend could read as a list or a name.
+const plainReplyTo = (v: unknown): string | undefined => {
+	const s = String(v ?? "").trim();
+	return s.length < 255 &&
+		/^[^\s@<>,;:"()\[\]\\]+@[A-Za-z0-9-]+(\.[A-Za-z0-9-]+)+$/.test(s)
+		? s
+		: undefined;
+};
+
+// True when Resend refused a request because of what was in it (for example
+// an address it will not take), as opposed to a network or server fault,
+// after which the email may have gone out all the same.
+const RESEND_REFUSAL_NAMES = ["validation_error", "invalid_parameter", "missing_required_field"];
+const isRefusedByResend = (error: unknown): boolean =>
+	RESEND_REFUSAL_NAMES.includes(String((error as { name?: unknown } | null)?.name ?? ""));
+
+// Who also gets the email about a new paid social brief: the contact address
+// in paid_social_settings (the person who runs the ads). A paid social brief
+// is an inProgress notification whose brief carries flow.type "paid_social".
+// Used by /send-notification-email. Returns null for any other notification,
+// when the address is missing or is not one plain address, and on any
+// failure: this must never stop the ordinary admin email.
+const paidSocialBriefContact = async (notification: any): Promise<string | null> => {
+	try {
+		if (notification?.type !== "inProgress") return null;
+		if (notification?.payload?.brief?.flow?.type !== "paid_social") return null;
+		const { data, error } = await supabase
+			.from("paid_social_settings")
+			.select("contact_email")
+			.limit(1)
+			.maybeSingle();
+		if (error) {
+			console.error(
+				"[Notification Email] Could not read the paid social contact:",
+				error.message
+			);
+			return null;
+		}
+		const address = plainReplyTo(data?.contact_email);
+		if (!address && String(data?.contact_email ?? "").trim()) {
+			// Settings refuse this too (one plain address); an older value can still be there.
+			console.warn(
+				"[Notification Email] The paid social contact email in Settings is not one plain address, so this brief was not emailed to it."
+			);
+		}
+		return address ?? null;
+	} catch (err) {
+		console.error("[Notification Email] Could not read the paid social contact:", err);
+		return null;
+	}
+};
+
+// The Resend SDK sets no timeout. Give up well inside the function's 60s so
+// the caller can hand the claim back instead of being killed with it stamped.
+// A send that timed out may still arrive, so a later resend can duplicate it.
+const PAID_SOCIAL_SEND_TIMEOUT_MS = 20000;
+const sendPaidSocialEmail = (payload: Parameters<typeof resend.emails.send>[0]) => {
+	let timer: ReturnType<typeof setTimeout> | undefined;
+	const timeout = new Promise<{ data: null; error: { name: string; message: string } }>(
+		(resolve) => {
+			timer = setTimeout(
+				() =>
+					resolve({
+						data: null,
+						error: {
+							name: "timeout",
+							message: `No answer from Resend after ${PAID_SOCIAL_SEND_TIMEOUT_MS / 1000}s`,
+						},
+					}),
+				PAID_SOCIAL_SEND_TIMEOUT_MS
+			);
+		}
+	);
+	return Promise.race([resend.emails.send(payload), timeout]).finally(() =>
+		clearTimeout(timer)
+	);
+};
+
+// "Confirms within N working days": the reminder setting doubles as the
+// promise, and 2 is used when reminders are switched off (0).
+const paidSocialSla = (settings: any): number => {
+	const n = Number(
+		settings?.access_sla_working_days ?? settings?.remind_after_working_days
+	);
+	return Number.isFinite(n) && n > 0 ? n : 2;
+};
+
+// De-duplicates on the lower-cased address and drops anything that is not an
+// email, keeping the first entry's name / user id.
+const uniqueRecipients = (
+	list: Array<{ email?: unknown; name?: unknown; user_id?: unknown }>
+): Array<{ email: string; name: string | null; user_id: string | null }> => {
+	const seen: Record<string, true> = {};
+	const out: Array<{ email: string; name: string | null; user_id: string | null }> = [];
+	for (const r of list) {
+		const email = String(r?.email ?? "").trim();
+		const key = email.toLowerCase();
+		if (!looksLikeEmail(email) || seen[key]) continue;
+		seen[key] = true;
+		out.push({
+			email,
+			name: r?.name ? String(r.name) : null,
+			user_id: r?.user_id ? String(r.user_id) : null,
+		});
+	}
+	return out;
+};
+
+type PaidSocialCaller = { id: string; email: string; authEmail: string; role: string };
+
+// Resolves the caller from their Supabase session JWT (the /uberall/sso check),
+// then their allowed_users row by id, falling back to a case-insensitive email
+// match. 401 = no or bad token; 403 = valid session but not a planner user.
+const resolvePaidSocialCaller = async (
+	req: Request
+): Promise<{ caller: PaidSocialCaller } | { status: 401 | 403; error: string }> => {
+	const jwt = ((req.headers.authorization as string | undefined) ?? "")
+		.replace("Bearer ", "")
+		.trim();
+	if (!jwt) return { status: 401, error: "missing session token" };
+
+	const { data: userData, error: uErr } = await supabase.auth.getUser(jwt);
+	const authUser = userData?.user;
+	const authEmail = lowerEmail(authUser?.email);
+	if (uErr || !authUser || !authEmail)
+		return { status: 401, error: "invalid session" };
+
+	let row: { id: string; email: string; role: string } | null = null;
+	const { data: byId, error: idErr } = await supabase
+		.from("allowed_users")
+		.select("id, email, role")
+		.eq("id", authUser.id)
+		.maybeSingle();
+	if (idErr) throw new Error(idErr.message);
+	if (byId) row = byId as any;
+
+	if (!row) {
+		// ilike so a differently-cased stored address still matches; LIKE
+		// wildcards are escaped, and the exact comparison is made in JS.
+		// PostgREST reads "*" as a wildcard and cannot escape it, so such an
+		// address falls back to an exact match.
+		const query = supabase.from("allowed_users").select("id, email, role").limit(5);
+		const { data: byEmail, error: emailErr } = authEmail.includes("*")
+			? await query.eq("email", authEmail)
+			: await query.ilike("email", authEmail.replace(/[\\%_]/g, (c) => `\\${c}`));
+		if (emailErr) throw new Error(emailErr.message);
+		row =
+			((byEmail as any[]) || []).find((u) => lowerEmail(u.email) === authEmail) ??
+			null;
+	}
+
+	if (!row) return { status: 403, error: "not a planner user" };
+	return {
+		caller: {
+			id: row.id,
+			email: lowerEmail(row.email),
+			authEmail,
+			role: String(row.role ?? ""),
+		},
+	};
+};
+
+const releasePaidSocialAccessEmail = async (
+	practiceId: string,
+	kind: string
+): Promise<boolean> => {
+	const { data, error } = await supabase.rpc("paid_social_release_access_email", {
+		p_practice: practiceId,
+		p_kind: kind,
+	});
+	if (error || (data as any)?.success === false) {
+		console.error(
+			`[Paid Social] release of the ${kind} claim failed for ${practiceId}:`,
+			error?.message ?? (data as any)?.error
+		);
+		return false;
+	}
+	return true;
+};
+
+app.post("/paid-social/access-email", async (req: Request, res: Response): Promise<any> => {
+	const appUrl = process.env.APP_URL || "https://planner.hakimgroup.co.uk";
+	let practiceId = "";
+	let kind: "new_check" | "problem" = "new_check";
+	let claimed = false;
+	let sent = false;
+
+	try {
+		const who = await resolvePaidSocialCaller(req);
+		if ("status" in who)
+			return res.status(who.status).json({ ok: false, error: who.error });
+		const { caller } = who;
+
+		practiceId = String(req.body?.practiceId ?? "").trim();
+		const rawKind = String(req.body?.kind ?? "");
+		if (!UUID_RE.test(practiceId) || (rawKind !== "new_check" && rawKind !== "problem"))
+			return res
+				.status(400)
+				.json({ ok: false, error: "practiceId and kind (new_check or problem) are required" });
+		kind = rawKind;
+
+		// "problem" is an admin action; "new_check" is sent after a practice
+		// member (or an admin on their behalf) finishes setup.
+		const isAdmin = caller.role === "admin" || caller.role === "super_admin";
+		if (!isAdmin) {
+			if (kind === "problem")
+				return res.status(403).json({ ok: false, error: "admins only" });
+			const { data: members, error: mErr } = await supabase
+				.from("practice_members")
+				.select("email")
+				.eq("practice_id", practiceId);
+			if (mErr) throw new Error(mErr.message);
+			const isMember = ((members as any[]) || []).some((m) => {
+				const e = lowerEmail(m.email);
+				return !!e && (e === caller.email || e === caller.authEmail);
+			});
+			if (!isMember)
+				return res
+					.status(403)
+					.json({ ok: false, error: "not a member of this practice" });
+		}
+
+		// "Send again" from the admin queue: clear the stamp first, so an email
+		// whose send died mid-flight (stamp set, nothing sent) can go out.
+		// Ignored from non-admins.
+		if (isAdmin && req.body?.force === true) {
+			if (!(await releasePaidSocialAccessEmail(practiceId, kind)))
+				return res
+					.status(500)
+					.json({ ok: false, error: "could not reset the email for a resend" });
+		}
+
+		// Claim first: the stamp is set atomically so a double click or two
+		// colleagues finishing setup at once send one email, not two.
+		const { data: claimData, error: claimErr } = await supabase.rpc(
+			"paid_social_claim_access_email",
+			{ p_practice: practiceId, p_kind: kind }
+		);
+		const claim = claimData as any;
+		if (claimErr || !claim?.success) {
+			const msg = claimErr?.message ?? claim?.error ?? "could not read the access check";
+			console.error(`[Paid Social] claim ${kind} for ${practiceId} failed:`, msg);
+			return res.status(500).json({ ok: false, error: msg });
+		}
+		if (!claim.claimed)
+			return res.status(200).json({ ok: true, sent: 0, reason: "nothing_to_send" });
+		claimed = true;
+
+		const recipients = uniqueRecipients(
+			Array.isArray(claim.recipients) ? claim.recipients : []
+		);
+		if (recipients.length === 0) {
+			await releasePaidSocialAccessEmail(practiceId, kind);
+			claimed = false;
+			return res.status(200).json({ ok: true, sent: 0, reason: "no_recipients" });
+		}
+
+		const setup = claim.setup ?? {};
+		const settings = claim.settings ?? {};
+		const practiceName: string = claim.practice?.name ?? "Practice";
+
+		let emailType: string;
+		let subject: string;
+		let html: string;
+		let replyTo: string | undefined;
+		let props: PaidSocialAccessCheckEmailProps | PaidSocialAccessProblemEmailProps;
+
+		if (kind === "new_check") {
+			const checkProps: PaidSocialAccessCheckEmailProps = {
+				kind: "new_check",
+				practices: [
+					{
+						practiceId,
+						practiceName,
+						accessAnswer: setup.access_answer ?? null,
+						partnerAdded: setup.partner_added ?? null,
+						helpContact: setup.help_contact ?? null,
+						requestedAt: setup.access_requested_at ?? null,
+						waitingWorkingDays: null,
+						firstBriefName: null,
+					},
+				],
+				slaWorkingDays: paidSocialSla(settings),
+				appUrl,
+			};
+			props = checkProps;
+			emailType = "paid_social_access_check";
+			subject = `Paid social access check: ${practiceName}`;
+			html = await render(PaidSocialAccessCheckEmail(checkProps));
+			// Lets the checker reply straight to a practice that asked for help.
+			replyTo = plainReplyTo(setup.help_contact);
+		} else {
+			const problemProps: PaidSocialAccessProblemEmailProps = {
+				practiceName,
+				practiceId,
+				note: setup.problem_note ?? null,
+				contactName: settings.contact_name ?? null,
+				contactEmail: settings.contact_email ?? null,
+				appUrl,
+			};
+			props = problemProps;
+			emailType = "paid_social_access_problem";
+			subject = `Action needed: Meta access for ${practiceName}'s paid social`;
+			html = await render(PaidSocialAccessProblemEmail(problemProps));
+			replyTo = plainReplyTo(settings.contact_email);
+		}
+
+		// Same redirect rule as /send-notification-email, from the environment only.
+		const override = process.env.TEST_EMAIL_OVERRIDE;
+		const finalRecipients = override ? [override] : recipients.map((r) => r.email);
+
+		const attemptedAt = new Date().toISOString();
+		let { data: sendData, error: sendError } = await sendPaidSocialEmail({
+			from: PAID_SOCIAL_FROM,
+			to: finalRecipients,
+			subject,
+			html,
+			...(replyTo ? { replyTo } : {}),
+		});
+		// The reply-to is optional: never let it stop the email. (Not after a
+		// timeout, which may still have been delivered.)
+		if (sendError && replyTo && sendError.name !== "timeout") {
+			console.warn(
+				`[Paid Social] ${emailType} send with replyTo failed (${sendError.message}); retrying without it`
+			);
+			({ data: sendData, error: sendError } = await sendPaidSocialEmail({
+				from: PAID_SOCIAL_FROM,
+				to: finalRecipients,
+				subject,
+				html,
+			}));
+		}
+
+		const baseRow = {
+			email_type: emailType,
+			practice_id: practiceId,
+			practice_name: practiceName,
+			actor_user_id: caller.id,
+			attempt_source: "server",
+			attempted_at: attemptedAt,
+			subject,
+			payload: props,
+		};
+
+		if (sendError) {
+			console.error(`[Paid Social] ${emailType} send error:`, sendError);
+			await releasePaidSocialAccessEmail(practiceId, kind);
+			claimed = false;
+			const { error: logErr } = await supabase.from("notification_emails_log").insert(
+				recipients.map((r) => ({
+					...baseRow,
+					recipient_email: r.email,
+					recipient_user_id: r.user_id,
+					status: "failed",
+					error_message: sendError.message,
+				}))
+			);
+			if (logErr) console.error("[Paid Social] failed-row log insert error:", logErr);
+			return res.status(500).json({ ok: false, error: sendError.message });
+		}
+		sent = true;
+
+		const resendMessageId = (sendData as any)?.id ?? null;
+		const sentAt = new Date().toISOString();
+		const { error: logErr } = await supabase.from("notification_emails_log").insert(
+			recipients.map((r) => ({
+				...baseRow,
+				recipient_email: r.email,
+				recipient_user_id: r.user_id,
+				status: "sent",
+				sent_at: sentAt,
+				resend_message_id: resendMessageId,
+			}))
+		);
+		if (logErr) console.error("[Paid Social] sent-row log insert error:", logErr);
+
+		console.log(
+			`[Paid Social] Sent ${emailType} for ${practiceId} to ${recipients.length} recipient(s) (resend_id=${resendMessageId})`
+		);
+		return res.status(200).json({ ok: true, sent: recipients.length });
+	} catch (e: any) {
+		console.error("[Paid Social] access-email unexpected error:", e);
+		// Hand the claim back so the email can be tried again, unless it went out.
+		if (claimed && !sent) await releasePaidSocialAccessEmail(practiceId, kind);
+		return res.status(500).json({ ok: false, error: e?.message ?? String(e) });
+	}
+});
+
+// Weekday digest to the access checker (and the backup when set) listing every
+// practice still waiting longer than the reminder setting. The SQL picks the
+// practices (working days, switch coverage) and stamps them atomically.
+// cron-job.org calls it with Bearer CRON_SECRET; it refuses when the secret is unset.
+const paidSocialAccessRemindersHandler = async (
+	req: Request,
+	res: Response
+): Promise<any> => {
+	const authHeader = req.headers.authorization as string | undefined;
+	const cronSecretHeader = req.headers["x-cron-secret"] as string | undefined;
+	const provided = authHeader?.replace("Bearer ", "") || cronSecretHeader;
+	if (!process.env.CRON_SECRET || provided !== process.env.CRON_SECRET)
+		return res.status(401).json({ error: "unauthorized" });
+
+	const appUrl = process.env.APP_URL || "https://planner.hakimgroup.co.uk";
+	let rows: any[] = [];
+	let claimed = false;
+	let sent = false;
+
+	const release = async () => {
+		const { data, error } = await supabase.rpc("paid_social_release_reminders", {
+			p_practice_ids: rows.map((r) => r.practice_id),
+			p_previous: rows.map((r) => r.previous_reminder_sent_at ?? null),
+		});
+		if (error || (data as any)?.success === false)
+			console.error(
+				"[Paid Social Reminders] release failed:",
+				error?.message ?? (data as any)?.error
+			);
+	};
+
+	try {
+		const { data: claimData, error: claimErr } = await supabase.rpc(
+			"paid_social_claim_reminders"
+		);
+		const claim = claimData as any;
+		if (claimErr || !claim?.success) {
+			const msg = claimErr?.message ?? claim?.error ?? "could not read the access checks";
+			console.error("[Paid Social Reminders] claim failed:", msg);
+			return res.status(500).json({ reminders_sent: 0, practices: 0, errors: [msg] });
+		}
+
+		rows = (Array.isArray(claim.rows) ? claim.rows : []).filter(
+			(r: any) => r && r.practice_id
+		);
+		if (rows.length === 0)
+			return res.status(200).json({ reminders_sent: 0, practices: 0, errors: [] });
+		claimed = true;
+
+		const settings = claim.settings ?? {};
+		const recipients = uniqueRecipients([
+			{ email: settings.checker_email },
+			{ email: settings.backup_email },
+		]);
+		const practiceCount = `${rows.length} ${rows.length === 1 ? "practice" : "practices"}`;
+
+		if (recipients.length === 0) {
+			await release();
+			claimed = false;
+			return res.status(200).json({
+				reminders_sent: 0,
+				practices: rows.length,
+				errors: ["No checker email is set."],
+			});
+		}
+
+		const props: PaidSocialAccessCheckEmailProps = {
+			kind: "reminder",
+			practices: rows.map((r: any) => ({
+				practiceId: r.practice_id,
+				practiceName: r.practice_name ?? "Practice",
+				accessAnswer: r.access_answer ?? null,
+				helpContact: r.help_contact ?? null,
+				requestedAt: r.access_requested_at ?? null,
+				waitingWorkingDays:
+					typeof r.waiting_working_days === "number" ? r.waiting_working_days : null,
+				firstBriefName: r.first_brief_name ?? null,
+			})),
+			slaWorkingDays: paidSocialSla(settings),
+			appUrl,
+		};
+		const subject = `Paid social: ${practiceCount} waiting for an access check`;
+		const html = await render(PaidSocialAccessCheckEmail(props));
+
+		const override = process.env.TEST_EMAIL_OVERRIDE;
+		const finalRecipients = override ? [override] : recipients.map((r) => r.email);
+
+		const attemptedAt = new Date().toISOString();
+		// Same 20-second guard as the access emails: a hung send must reach the
+		// failure branch (release the claim, log it), not be killed mid-flight.
+		const { data: sendData, error: sendError } = await sendPaidSocialEmail({
+			from: PAID_SOCIAL_FROM,
+			to: finalRecipients,
+			subject,
+			html,
+		});
+
+		const baseRow = {
+			email_type: "paid_social_access_reminder",
+			practice_id: null,
+			practice_name: practiceCount,
+			attempt_source: "cron",
+			attempted_at: attemptedAt,
+			subject,
+			payload: props,
+		};
+
+		if (sendError) {
+			console.error("[Paid Social Reminders] send error:", sendError);
+			await release();
+			claimed = false;
+			const { error: logErr } = await supabase.from("notification_emails_log").insert(
+				recipients.map((r) => ({
+					...baseRow,
+					recipient_email: r.email,
+					status: "failed",
+					error_message: sendError.message,
+				}))
+			);
+			if (logErr) console.error("[Paid Social Reminders] failed-row log insert error:", logErr);
+			return res.status(500).json({
+				reminders_sent: 0,
+				practices: rows.length,
+				errors: [sendError.message],
+			});
+		}
+		sent = true;
+
+		const resendMessageId = (sendData as any)?.id ?? null;
+		const sentAt = new Date().toISOString();
+		const { error: logErr } = await supabase.from("notification_emails_log").insert(
+			recipients.map((r) => ({
+				...baseRow,
+				recipient_email: r.email,
+				status: "sent",
+				sent_at: sentAt,
+				resend_message_id: resendMessageId,
+			}))
+		);
+		if (logErr) console.error("[Paid Social Reminders] sent-row log insert error:", logErr);
+
+		console.log(
+			`[Paid Social Reminders] Sent a digest of ${practiceCount} to ${recipients.length} recipient(s) (resend_id=${resendMessageId})`
+		);
+		return res.status(200).json({ reminders_sent: 1, practices: rows.length, errors: [] });
+	} catch (e: any) {
+		console.error("[Paid Social Reminders] unexpected:", e);
+		if (claimed && !sent) await release();
+		return res.status(500).json({
+			reminders_sent: 0,
+			practices: rows.length,
+			errors: [e?.message ?? String(e)],
+		});
+	}
+};
+
+app.all(
+	["/paid-social-access-reminders", "/api/paid-social-access-reminders"],
+	paidSocialAccessRemindersHandler
+);
 
 app.use("/", (req, res) => {
 	res.send("Server is running.");

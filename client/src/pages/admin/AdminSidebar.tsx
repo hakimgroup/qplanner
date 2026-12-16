@@ -31,9 +31,11 @@ import {
 	IconStar,
 	IconWand,
 	IconBug,
+	IconSpeakerphone,
 } from "@tabler/icons-react";
 import { AppRoutes, UserRoles } from "@/shared/shared.models";
 import { useAuth } from "@/shared/AuthProvider";
+import { usePaidSocialAdminMeta } from "@/paidSocial/paidSocial.hooks";
 import cl from "./admin.module.scss";
 import clsx from "clsx";
 
@@ -67,6 +69,10 @@ export default function AdminSidebar({
 	const T = useMantineTheme();
 	const { role } = useAuth();
 	const isSuperAdmin = role === UserRoles.SuperAdmin;
+	// Paid social: super admins always; other admins once it is on for everyone.
+	const { data: paidSocialMeta } = usePaidSocialAdminMeta();
+	const showPaidSocial =
+		isSuperAdmin || paidSocialMeta?.enabled_for === "all";
 
 	const base = (theme: MantineTheme) =>
 		isMobile
@@ -114,6 +120,17 @@ export default function AdminSidebar({
 					label: "Notifications",
 					icon: <IconBell size={18} color={T.colors.gray[9]} />,
 				},
+				...(showPaidSocial
+					? [
+							{
+								to: `${AppRoutes.Admin}/${AppRoutes.PaidSocial}`,
+								label: "Paid Social",
+								icon: (
+									<IconSpeakerphone size={18} color={T.colors.gray[9]} />
+								),
+							},
+						]
+					: []),
 				{
 					to: `${AppRoutes.Admin}/${AppRoutes.PeopleAccess}`,
 					label: "People and Access",

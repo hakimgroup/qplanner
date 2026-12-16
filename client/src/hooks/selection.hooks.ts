@@ -26,6 +26,7 @@ import { toast } from "sonner";
 import { GetAssetsResponse } from "@/models/general.models";
 import { useAssets } from "./general.hooks";
 import { sendActorEmail, sendNotificationEmail } from "@/api/emails";
+import { usePaidSocial } from "@/paidSocial/PaidSocialProvider";
 
 /**
  * Check if a practice has been onboarded (received their onboarding summary email).
@@ -202,11 +203,15 @@ const key = (activePracticeId: string | null, unitedView: boolean) => [
 async function fetchSelection(selectionId: string) {
   if (!selectionId) return null;
 
+  // maybeSingle, not single: a notification can outlive its campaign (a
+  // removed campaign's notifications stay), and "no row" is then the answer,
+  // not a failure. With single() it was an error, which was tried again three
+  // times, so such a notification took about seven seconds to open.
   const { data, error } = await supabase
     .from(DatabaseTables.Selections)
     .select("*")
     .eq("id", selectionId)
-    .single();
+    .maybeSingle();
 
   if (error) throw error;
   return data;
@@ -358,6 +363,8 @@ export type AddCampaignWithAssetsInput = {
   campaignName?: string;
   campaignCategory?: string;
   isBespoke?: boolean;
+  /** "Add paid social to this campaign" was ticked: start its brief after the add. */
+  addPaidSocial?: boolean;
 };
 
 export function useAddCampaignWithAssets(
@@ -366,6 +373,7 @@ export function useAddCampaignWithAssets(
   const qc = useQueryClient();
   const { activePracticeId } = usePractice();
   const { user } = useAuth();
+  const { startAfterAdd: startPaidSocialAfterAdd } = usePaidSocial();
 
   return useMutation({
     mutationFn: async (input: AddCampaignWithAssetsInput) => {
@@ -398,10 +406,22 @@ export function useAddCampaignWithAssets(
         isBespoke: input.isBespoke ?? false,
       };
     },
-    onSuccess: async (result) => {
+    onSuccess: async (result, input) => {
       const { selection_id, notification_id, campaignName, campaignCategory, fromDate, toDate, isBespoke } = result as any;
 
       toast.success(`"${campaignName || "Campaign"}" added to your plan`);
+      // Paid social ticked: its brief opens once this add's pop-up has closed.
+      if (input?.addPaidSocial === true && selection_id && campaignName && fromDate && toDate) {
+        startPaidSocialAfterAdd({
+          selectionId: selection_id,
+          name: campaignName,
+          from: fromDate,
+          to: toDate,
+          isBespoke: false,
+          campaignId: input?.campaignId ?? null,
+          status: "inProgress",
+        });
+      }
       onSuccess?.(campaignName);
 
       qc.invalidateQueries({
@@ -449,10 +469,13 @@ export type SubmitDraftSelectionInput = {
   assets?: any | null;
   note?: string | null;
   campaignName?: string;
+  /** "Add paid social to this campaign" was ticked: start its brief after the send. */
+  addPaidSocial?: boolean;
 };
 
 export function useSubmitDraftSelection(onSuccess?: () => void) {
   const qc = useQueryClient();
+  const { startAfterAdd: startPaidSocialAfterAdd } = usePaidSocial();
 
   return useMutation({
     mutationFn: async (input: SubmitDraftSelectionInput) => {
@@ -473,10 +496,31 @@ export function useSubmitDraftSelection(onSuccess?: () => void) {
         campaignName: input.campaignName,
       };
     },
-    onSuccess: (result: any) => {
+    onSuccess: (result: any, input) => {
       const { notification_id, campaignName } = result;
 
       toast.success(`"${campaignName || "Campaign"}" submitted to design team`);
+
+      // Paid social ticked: its brief opens once this pop-up has closed. The
+      // campaign comes from the inProgress notification payload the RPC returns.
+      const payload = result?.payload;
+      if (
+        input?.addPaidSocial === true &&
+        result?.selection_id &&
+        typeof payload?.name === "string" &&
+        typeof payload?.from_date === "string" &&
+        typeof payload?.to_date === "string"
+      ) {
+        startPaidSocialAfterAdd({
+          selectionId: result.selection_id,
+          name: payload.name,
+          from: payload.from_date,
+          to: payload.to_date,
+          isBespoke: false,
+          campaignId: typeof payload.campaign_id === "string" ? payload.campaign_id : null,
+          status: "inProgress",
+        });
+      }
 
       qc.invalidateQueries({
         queryKey: [DatabaseTables.CampaignsCatalog],

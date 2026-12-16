@@ -14,9 +14,35 @@ import {
 	useMantineTheme,
 } from "@mantine/core";
 import { IconBook, IconHelpCircle, IconVideo } from "@tabler/icons-react";
+import { usePaidSocial } from "@/paidSocial/PaidSocialProvider";
+import type { PaidSocialState } from "@/paidSocial/paidSocial.models";
+
+// Paid social questions, worded from the paid social guide. Shown only while
+// paid social is switched on for the practice.
+const paidSocialFaqs = (state: PaidSocialState | null) => {
+	const who = state?.settings?.contact_name?.trim() || "our paid social team";
+	const leadDays = state?.settings?.lead_days ?? 30;
+	return [
+		{
+			value: "What is paid social?",
+			description:
+				"Facebook and Instagram ads for your practice. Like a local billboard that only people near you see. It gets your practice seen by lots of local people, keeps you front of mind for when they need you and builds recognition over weeks. It won't fill next week's diary.",
+		},
+		{
+			value: "Will paid social bring in bookings?",
+			description:
+				"Not directly, and not overnight. It makes sure local people know and remember you, so you're who they think of when they need an eye test.",
+		},
+		{
+			value: "How do I add paid social?",
+			description: `When you add a campaign, tick 'Add paid social to this campaign' before you submit and we'll take you to the paid social brief once the campaign is added. You can also add it later from a campaign in your plan, or click 'Paid Social' next to 'Bespoke Campaign' to brief one on its own. The first time, a quick 2-step setup checks that we have access to your Facebook and Instagram. We need ${leadDays} days' notice, and your ads can't go live until ${who} has confirmed access.`,
+		},
+	];
+};
 
 const Faqs = () => {
 	const T = useMantineTheme().colors;
+	const paidSocial = usePaidSocial();
 
 	const data = [
 		{
@@ -49,6 +75,7 @@ const Faqs = () => {
 			description:
 				"The calendar view shows your campaigns plotted over time. This allows you to see potential conflicts or overlaps.",
 		},
+		...(paidSocial.enabled ? paidSocialFaqs(paidSocial.state) : []),
 	];
 
 	const items = data.map((item) => (

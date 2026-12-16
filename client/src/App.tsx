@@ -38,6 +38,9 @@ import LandingIndex from "./pages/landing/LandingIndex";
 import LandingPageRoute from "./pages/landing/LandingPageRoute";
 import StagingBanner from "./components/stagingBanner/StagingBanner";
 import BugReports from "./pages/admin/adminPages/bugReports/BugReports";
+import PaidSocialProvider, { PaidSocialBoundary } from "./paidSocial/PaidSocialProvider";
+import PaidSocialAdmin from "./pages/admin/adminPages/paidSocial/PaidSocialAdmin";
+import NotificationOpenProvider from "./pages/notificationsCenter/NotificationOpenProvider";
 
 ModuleRegistry.registerModules([AllCommunityModule]);
 const queryClient = new QueryClient({
@@ -100,6 +103,8 @@ export default function App() {
             <PracticesOfInterestProvider>
               <AppProvider>
               <CommentDrawerProvider>
+              <PaidSocialProvider>
+              <NotificationOpenProvider>
               <div className="app">
                 <StagingBanner />
                 {!isPublicPath && !isStandaloneLandingPage && <Nav />}
@@ -167,6 +172,15 @@ export default function App() {
                         path={AppRoutes.BugReports}
                         element={<BugReports />}
                       />
+                      {/* Any admin: access checks and results. The page gates its own Settings tab. */}
+                      <Route
+                        path={AppRoutes.PaidSocial}
+                        element={
+                          <PaidSocialBoundary>
+                            <PaidSocialAdmin />
+                          </PaidSocialBoundary>
+                        }
+                      />
                       <Route
                         path={AppRoutes.GodMode}
                         element={
@@ -217,6 +231,8 @@ export default function App() {
                   </Routes>
                 </main>
               </div>
+              </NotificationOpenProvider>
+              </PaidSocialProvider>
               </CommentDrawerProvider>
               </AppProvider>
             </PracticesOfInterestProvider>

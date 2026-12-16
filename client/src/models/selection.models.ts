@@ -68,7 +68,10 @@ export type PlanRow = {
   event_type: string;
   objectives: string[];
   topics: string[];
+  /** Old name; get_plans emits `practiceId`. Kept so existing readers still compile. */
   practiceid: string;
+  /** The key get_plans really emits (`s.practice_id AS "practiceId"`). */
+  practiceId?: string;
   bespoke_id: string;
   brief: BespokeBrief | null;
   creatives: Creatives[];

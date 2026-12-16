@@ -18,6 +18,7 @@ import {
   bookingYear,
   windowOverlapsRange,
 } from "./planningYears";
+import { orderPaidSocialRows, paidSocialParentIdOf } from "@/paidSocial/paidSocial.logic";
 
 type Availability = { from: string; to: string } | null;
 
@@ -87,6 +88,9 @@ const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children }) => {
   const selections = (selectionsRaw ?? EMPTY_ARR_SEL) as any[];
 
   const [state, setState] = useState(appStateDefault);
+  // Every loaded row, before the filters (see AppContextModel). Its own piece
+  // of state on purpose: nothing deep-copies it when a filter is clicked.
+  const [unfilteredCampaigns, setUnfilteredCampaigns] = useState<any[]>(EMPTY_ARR);
 
   const campaignsQuery = useAllCampaigns(practiceParam);
   const fetchedCampaigns = (campaignsQuery.data ?? EMPTY_ARR) as any[];
@@ -187,7 +191,7 @@ const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children }) => {
     const isSelectedTab =
       String(userSelectedTab ?? "").toLowerCase() === UserTabModes.Selected;
 
-    return rawCampaigns.filter((c: any) => {
+    const kept = rawCampaigns.filter((c: any) => {
       if (isSelectedTab && !c.selected) return false;
       // Browse shows each catalog campaign once; My Plan shows every booking.
       if (!isSelectedTab && c.is_primary === false) return false;
@@ -244,11 +248,24 @@ const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children }) => {
 
       return true;
     });
+
+    // My Plan: each paid social campaign sits straight after the campaign it
+    // accompanies. Returns the same array when there is nothing to move.
+    return isSelectedTab
+      ? orderPaidSocialRows(kept, {
+          id: (c) => c?.selection_id,
+          parentId: (c) => paidSocialParentIdOf(c),
+        })
+      : kept;
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [rawCampaigns, state.filters, unitedView]);
 
   // Guarded state update to prevent loops/flashes
   useEffect(() => {
+    // In the same pass as `data` below (React applies both in one render),
+    // so the two lists always come from the same load. The same array again
+    // is a no-op.
+    setUnfilteredCampaigns(rawCampaigns);
     setState((prev) => {
       const prevAll = prev.allCampaigns;
 
@@ -274,9 +291,12 @@ const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children }) => {
         },
       };
     });
-  }, [isFetching, filteredCampaigns, hasPlans]);
+  }, [isFetching, filteredCampaigns, rawCampaigns, hasPlans]);
 
-  const value: AppContextModel = useMemo(() => ({ state, setState }), [state]);
+  const value: AppContextModel = useMemo(
+    () => ({ state, setState, unfilteredCampaigns }),
+    [state, unfilteredCampaigns]
+  );
 
   return <AppContext.Provider value={value}>{children}</AppContext.Provider>;
 };

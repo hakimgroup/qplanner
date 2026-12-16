@@ -30,6 +30,7 @@ import {
 	NotificationRow} from "@/models/notification.models";
 import { useIsMobile } from "@/shared/shared.hooks";
 import BespokeBriefView from "./BespokeBriefView";
+import { flowRouteOf, flowTypeOf } from "./BriefFlowBlock";
 
 /**
  * Types the shape of each asset line in payload.assets as submitted by the practice
@@ -81,6 +82,17 @@ export default function AdminReviewSubmissionModal({
 	const chosenCreativeUrl = payload?.chosen_creative ?? null;
 	const practiceNote = payload?.note ?? null;
 	const brief = payload?.brief ?? null;
+
+	// Paid social is sent as a bespoke campaign carrying one unpriced ad line,
+	// so a cost total means nothing. Its creative is the accompanied campaign's
+	// artwork (accompany) or the default bespoke image (stand-alone, not shown).
+	const isPaidSocial = flowTypeOf(brief) === "paid_social";
+	const paidSocialRoute = isPaidSocial ? flowRouteOf(brief) : null;
+	const hideCreative = isPaidSocial && paidSocialRoute === "standalone";
+	const creativeHeading =
+		isPaidSocial && paidSocialRoute === "accompany"
+			? "Campaign artwork"
+			: "Chosen Creative";
 
 	const assets: SubmittedAssetsGroup | any = payload?.assets ?? {
 		printedAssets: [],
@@ -212,10 +224,10 @@ export default function AdminReviewSubmissionModal({
 	);
 
 	const CreativeBlock = () =>
-		!chosenCreativeUrl ? null : (
+		!chosenCreativeUrl || hideCreative ? null : (
 			<Stack gap={8}>
 				<Text fw={600} size="sm">
-					Chosen Creative
+					{creativeHeading}
 				</Text>
 				<Card
 					withBorder
@@ -468,26 +480,28 @@ export default function AdminReviewSubmissionModal({
 				<PracticeNoteBlock />
 
 				{/* Cost summary */}
-				<Card
-					radius="md"
-					px="md"
-					py="md"
-					bg={"gray.0"}
-					pos={"sticky"}
-					bottom={20}
-					withBorder
-					style={{
-						borderColor: T.colors.blue[0]}}
-				>
-					<Group justify="space-between" align="center">
-						<Text c="gray.7" fw={600}>
-							Estimated Total Cost:
-						</Text>
-						<Text fw={800} c={"blue.3"}>
-							{GBP(estimatedTotal)}
-						</Text>
-					</Group>
-				</Card>
+				{!isPaidSocial && (
+					<Card
+						radius="md"
+						px="md"
+						py="md"
+						bg={"gray.0"}
+						pos={"sticky"}
+						bottom={20}
+						withBorder
+						style={{
+							borderColor: T.colors.blue[0]}}
+					>
+						<Group justify="space-between" align="center">
+							<Text c="gray.7" fw={600}>
+								Estimated Total Cost:
+							</Text>
+							<Text fw={800} c={"blue.3"}>
+								{GBP(estimatedTotal)}
+							</Text>
+						</Group>
+					</Card>
+				)}
 
 				{/* Footer */}
 				<GradientDivider />

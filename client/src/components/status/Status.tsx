@@ -44,18 +44,26 @@ const toStatusValue = (raw?: string | null): StatusValue | undefined => {
 
 interface StatusProps {
   status?: string | null;
+  /**
+   * A smaller badge for tight places (a line inside a card, a table cell).
+   * Left out, the badge is exactly as it has always been.
+   */
+  size?: "xs" | "sm";
 }
 
-const Status: React.FC<StatusProps> = ({ status }) => {
+// Text size inside a small badge (the same as the paid social labels use).
+const SMALL_LABEL_SIZE = { xs: 9, sm: 10 } as const;
+
+const Status: React.FC<StatusProps> = ({ status, size }) => {
   const value = toStatusValue(status);
   const label = value ? STATUS_LABELS[value] : "Available";
   const color = value ? statusColors[value] : "black";
 
   return (
-    <Badge variant="light" color={color} miw={100}>
-      <Flex align={"center"} gap={5}>
-        {value === "onPlan" && <IconCircleCheck size={15} stroke={2.4} />}
-        <Text fw={700} size="xs" mt={1} tt="uppercase">
+    <Badge variant="light" color={color} miw={size ? undefined : 100} size={size}>
+      <Flex align={"center"} gap={size ? 3 : 5}>
+        {value === "onPlan" && <IconCircleCheck size={size ? 11 : 15} stroke={2.4} />}
+        <Text fw={700} size="xs" fz={size ? SMALL_LABEL_SIZE[size] : undefined} mt={1} tt="uppercase">
           {label}
         </Text>
       </Flex>

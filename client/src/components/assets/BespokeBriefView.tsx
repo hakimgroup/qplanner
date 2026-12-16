@@ -31,34 +31,79 @@ import {
 	IconClock,
 } from "@tabler/icons-react";
 import { format, isValid } from "date-fns";
-import { BespokeBrief, BriefFile } from "@/models/bespokeBrief.models";
+import { BespokeBrief, BriefFile, DateSlot } from "@/models/bespokeBrief.models";
 import GradientDivider from "@/components/gradientDivider/GradientDivider";
+import {
+	BriefFlowBlock,
+	asList,
+	asRecord,
+	asText,
+	flowLabelOf,
+	flowSections,
+} from "./BriefFlowBlock";
 
-/** True when the brief has any narrative text or uploaded files worth showing. */
+type NarrativeKey =
+	| "purpose"
+	| "audience_notes"
+	| "offers_cta"
+	| "look_and_feel"
+	| "what_to_avoid"
+	| "other_deliverable"
+	| "theme"
+	| "brands"
+	| "discounts"
+	| "on_the_day";
+
+const NARRATIVE_KEYS: NarrativeKey[] = [
+	"purpose",
+	"audience_notes",
+	"offers_cta",
+	"look_and_feel",
+	"what_to_avoid",
+	"other_deliverable",
+	"theme",
+	"brands",
+	"discounts",
+	"on_the_day",
+];
+
+/** File entries that can actually be opened; anything else in the list is skipped. */
+function readFiles(v: unknown): BriefFile[] {
+	const files: BriefFile[] = [];
+	for (const raw of asList(v)) {
+		const f = asRecord(raw);
+		const url = asText(f?.url);
+		if (!url) continue;
+		files.push({ name: asText(f?.name) || url, url });
+	}
+	return files;
+}
+
+/** Date slots that are objects with at least one readable part. */
+function readSlots(v: unknown): DateSlot[] {
+	const slots: DateSlot[] = [];
+	for (const raw of asList(v)) {
+		const s = asRecord(raw);
+		if (!s) continue;
+		const slot = { date: asText(s.date), start: asText(s.start), end: asText(s.end) };
+		if (slot.date || slot.start || slot.end) slots.push(slot);
+	}
+	return slots;
+}
+
+/** True when the brief has any narrative text, uploaded files or flow sections worth showing. */
 export function hasBriefContent(brief?: BespokeBrief | null): boolean {
-	if (!brief) return false;
-	const text = [
-		brief.purpose,
-		brief.audience_notes,
-		brief.offers_cta,
-		brief.look_and_feel,
-		brief.what_to_avoid,
-		brief.other_deliverable,
-		brief.theme,
-		brief.brands,
-		brief.discounts,
-		brief.on_the_day,
-	].some((v) => (v ?? "").trim().length > 0);
+	const b = asRecord(brief);
+	if (!b) return false;
+	const text = NARRATIVE_KEYS.some((k) => asText(b[k]).trim().length > 0);
 	const files =
-		(brief.content_files?.length ?? 0) +
-			(brief.imagery_files?.length ?? 0) +
-			(brief.example_files?.length ?? 0) >
+		readFiles(b.content_files).length +
+			readFiles(b.imagery_files).length +
+			readFiles(b.example_files).length >
 		0;
 	const events =
-		(brief.date_slots?.length ?? 0) > 0 ||
-		brief.pr === true ||
-		brief.pr === false;
-	return text || files || events;
+		readSlots(b.date_slots).length > 0 || b.pr === true || b.pr === false;
+	return text || files || events || flowSections(b).length > 0;
 }
 
 const isImage = (name: string) => /\.(png|jpe?g|gif|webp|svg|avif)$/i.test(name);
@@ -76,7 +121,7 @@ function to12Hour(t?: string): string {
 
 /** One narrative field: icon + heading + readable, paragraph-aware body. */
 const NARRATIVE: {
-	key: keyof BespokeBrief;
+	key: NarrativeKey;
 	label: string;
 	icon: typeof IconBulb;
 	color: string;
@@ -95,9 +140,8 @@ const NARRATIVE: {
 ];
 
 /** Dates & times section for events. */
-function DateSlotsSection({ brief }: { brief: BespokeBrief }) {
+function DateSlotsSection({ slots }: { slots: DateSlot[] }) {
 	const T = useMantineTheme();
-	const slots = brief.date_slots ?? [];
 	if (slots.length === 0) return null;
 	return (
 		<Box>
@@ -256,26 +300,44 @@ interface Props {
  */
 export default function BespokeBriefView({ brief, title = "Campaign Brief" }: Props) {
 	const T = useMantineTheme();
-	if (!hasBriefContent(brief)) return null;
+	const b = asRecord(brief);
+	if (!b || !hasBriefContent(brief)) return null;
 
-	const fields = NARRATIVE.filter(
-		(f) => ((brief![f.key] as string | undefined) ?? "").trim(),
-	);
-	const fileGroups: [string, BriefFile[] | undefined][] = [
-		["Content", brief!.content_files],
-		["Imagery", brief!.imagery_files],
-		["Design examples & references", brief!.example_files],
-	].filter(([, files]) => ((files as BriefFile[] | undefined)?.length ?? 0) > 0) as [
-		string,
-		BriefFile[],
-	][];
+	// A journey that writes `flow.sections` (e.g. paid social) also fills
+	// purpose / audience_notes / offers_cta for the Trello mapping; its sections
+	// already say the same, so the narrative fields are skipped for it. The flow
+	// is read through a cast so this compiles with or without `flow` on the model.
+	const flow = (b as { flow?: unknown }).flow;
+	const hasFlow = flowSections(b).length > 0;
 
-	const hasSlots = (brief!.date_slots?.length ?? 0) > 0;
-	const prShown = brief!.pr === true || brief!.pr === false;
-	const isEvent = hasSlots || (brief!.theme ?? "").trim().length > 0;
+	const fields = hasFlow
+		? []
+		: NARRATIVE.map((f) => ({ ...f, value: asText(b[f.key]) })).filter((f) =>
+				f.value.trim(),
+			);
+	const fileGroups = (
+		[
+			["Content", readFiles(b.content_files)],
+			["Imagery", readFiles(b.imagery_files)],
+			["Design examples & references", readFiles(b.example_files)],
+		] as [string, BriefFile[]][]
+	).filter(([, files]) => files.length > 0);
+
+	const slots = readSlots(b.date_slots);
+	const hasSlots = slots.length > 0;
+	const prShown = b.pr === true || b.pr === false;
+	const isEvent = hasSlots || asText(b.theme).trim().length > 0;
+	const flowLabel = hasFlow ? flowLabelOf(b) : "";
+	// Only the default title is replaced; a caller's own title always wins.
 	const resolvedTitle =
-		title === "Campaign Brief" && isEvent ? "Event Brief" : title;
-	const hasTop = hasSlots || fields.length > 0 || prShown;
+		title !== "Campaign Brief"
+			? title
+			: flowLabel
+				? `${flowLabel} brief`
+				: isEvent
+					? "Event Brief"
+					: title;
+	const hasTop = hasFlow || hasSlots || fields.length > 0 || prShown;
 
 	return (
 		<Paper
@@ -297,14 +359,15 @@ export default function BespokeBriefView({ brief, title = "Campaign Brief" }: Pr
 
 			{hasTop && (
 				<Stack gap={16}>
-					{hasSlots && <DateSlotsSection brief={brief!} />}
+					{hasFlow && <BriefFlowBlock flow={flow} />}
+					{hasSlots && <DateSlotsSection slots={slots} />}
 					{fields.map((f) => (
 						<Field
-							key={f.key as string}
+							key={f.key}
 							label={f.label}
 							icon={f.icon}
 							color={f.color}
-							value={(brief![f.key] as string) ?? ""}
+							value={f.value}
 						/>
 					))}
 					{prShown && (
@@ -312,7 +375,7 @@ export default function BespokeBriefView({ brief, title = "Campaign Brief" }: Pr
 							label="PR"
 							icon={IconSpeakerphone}
 							color="pink"
-							value={brief!.pr ? "Yes" : "No"}
+							value={b.pr ? "Yes" : "No"}
 						/>
 					)}
 				</Stack>

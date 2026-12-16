@@ -1,7 +1,7 @@
 import { useMantineTheme, rgba, Box } from "@mantine/core";
 import { useMemo, useRef, forwardRef, useImperativeHandle, useCallback } from "react";
 import { AgGridReact } from "ag-grid-react";
-import { ColDef, CsvExportParams, GetRowIdParams, themeQuartz } from "ag-grid-community";
+import { ColDef, CsvExportParams, GetRowIdParams, PostSortRowsParams, RowClassRules, themeQuartz } from "ag-grid-community";
 import { useBreakpoints } from "@/shared/shared.hooks";
 
 export type SortModelEntry = { colId: string; sort: "asc" | "desc" };
@@ -26,6 +26,14 @@ interface Props {
   initialSortModel?: SortModelEntry[];
   /** Fired whenever the user changes sort */
   onSortChanged?: (model: SortModelEntry[]) => void;
+  /** Passed straight to AG Grid: reorders rows after every sort (absent = no change). */
+  postSortRows?: (params: PostSortRowsParams) => void;
+  /**
+   * Passed straight to AG Grid: a class per rule that holds for a row's data
+   * (absent = no change). Checked again whenever a row's data changes, so
+   * base a rule on the row's own data.
+   */
+  rowClassRules?: RowClassRules;
 }
 
 export type TableHandle = {
@@ -53,6 +61,8 @@ const Table = forwardRef<TableHandle, Props>(function Table(
     rowIdField = "id",
     initialSortModel,
     onSortChanged,
+    postSortRows,
+    rowClassRules,
   },
   ref
 ) {
@@ -119,7 +129,11 @@ const Table = forwardRef<TableHandle, Props>(function Table(
     return {
       editable: false,
       filter: false,
-      sort: true,
+      // No `sort` here. Columns are sortable by default; a `sort` value in the
+      // defaults is re-applied every time the column definitions change, and
+      // anything other than "asc" / "desc" (this used to say `true`) CLEARS
+      // the column's sort, so the sort someone had chosen was thrown away on
+      // every rebuild of the columns.
       resizable: false,
       unSortIcon: true,
       ...(rowCentered && {
@@ -248,6 +262,8 @@ const Table = forwardRef<TableHandle, Props>(function Table(
         onSortChanged={onSortChanged ? onSortChangedInternal : undefined}
         rowStyle={rowStyle}
         pagination={pagination}
+        postSortRows={postSortRows}
+        rowClassRules={rowClassRules}
       />
     </Box>
   );

@@ -1,5 +1,5 @@
 // components/notifications/NotificationsList.tsx
-import { useState, useMemo } from "react";
+import { useState, useMemo, type ReactNode } from "react";
 import { useNotifications } from "@/hooks/notification.hooks";
 import {
   Stack,
@@ -12,7 +12,7 @@ import {
 } from "@mantine/core";
 
 import NotificationCard from "./NotificationCard";
-import { useNotificationOpen } from "./useNotificationOpen.hook";
+import { useNotificationOpener } from "./NotificationOpenProvider";
 import NotificationsFilters, {
   NotificationFilterValues,
 } from "./NotificationsFilters";
@@ -82,12 +82,10 @@ export default function NotificationsList() {
     asPractice: isAdmin,
   });
 
-  const {
-    handleOpenNotification,
-    NotificationModalRenderer,
-    openingId,
-    isOpening,
-  } = useNotificationOpen();
+  // Opening a notification: shared with the bell. The pop-up itself lives in
+  // NotificationOpenProvider, so it stays whatever this list is showing.
+  const { handleOpenNotification, openingId, isOpening } =
+    useNotificationOpener();
 
   const hasMore = (data?.length ?? 0) > PAGE_SIZE;
   const list = useMemo(
@@ -95,29 +93,26 @@ export default function NotificationsList() {
     [data]
   );
 
+  // The filters are rendered once, above whichever of the three views is
+  // showing. They keep their own values, and the "failed to load" view used to
+  // leave them out, so when the list came back they read "All" again while the
+  // list was still filtered by what had been chosen before.
+  let content: ReactNode;
+
   if (isError) {
-    return (
+    content = (
       <Center py="xl">
         <Text c="red.6" size="sm">
           Failed to load notifications.
         </Text>
       </Center>
     );
-  }
-
-  if ((!list || list.length === 0) && !isLoading) {
-    return (
-      <Stack gap="sm">
-        <NotificationsFilters onChange={handleFilterChange} />
-        <EmptyState title="No notifications" message="You're all caught up." />
-      </Stack>
+  } else if ((!list || list.length === 0) && !isLoading) {
+    content = (
+      <EmptyState title="No notifications" message="You're all caught up." />
     );
-  }
-
-  return (
-    <Stack gap="sm">
-      <NotificationsFilters onChange={handleFilterChange} />
-
+  } else {
+    content = (
       <Stack pos="relative">
         <LoadingOverlay
           mih={100}
@@ -161,8 +156,13 @@ export default function NotificationsList() {
           </Group>
         )}
       </Stack>
+    );
+  }
 
-      <NotificationModalRenderer />
+  return (
+    <Stack gap="sm">
+      <NotificationsFilters onChange={handleFilterChange} />
+      {content}
     </Stack>
   );
 }

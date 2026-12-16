@@ -86,6 +86,12 @@ import { useIsMobile } from "@/shared/shared.hooks";
 import BespokeBriefView, {
 	hasBriefContent,
 } from "@/components/assets/BespokeBriefView";
+import { flowRouteOf } from "@/components/assets/BriefFlowBlock";
+import { usePaidSocial } from "@/paidSocial/PaidSocialProvider";
+import { isPaidSocialRow, parentRefFromCampaign } from "@/paidSocial/paidSocial.logic";
+import PaidSocialStatus from "@/paidSocial/components/PaidSocialStatus";
+import PaidSocialResults from "@/paidSocial/components/PaidSocialResults";
+import PaidSocialRowExtras from "@/paidSocial/components/PaidSocialRowExtras";
 
 interface Props {
 	mode: "add" | "view";
@@ -151,18 +157,27 @@ function LifecycleDetails({ campaign: c }: { campaign: Campaign }) {
 	const markupLink = toExternalUrl(c.markup_link || merged.markup_link);
 	const assetsLink = toExternalUrl(c.assets_link || merged.assets_link);
 
+	// Paid social: the practice never chose a creative. Stand-alone carries the
+	// default bespoke image (not shown); accompany carries the campaign's artwork.
+	const paidSocialRoute = isPaidSocialRow(c)
+		? flowRouteOf(c.brief ?? merged.brief)
+		: null;
+	const isPaidSocialAccompany = paidSocialRoute === "accompany";
+	const shownCreativeUrl =
+		paidSocialRoute === "standalone" ? undefined : chosenCreativeUrl;
+
 	// Find label for the chosen creative from the creatives array
 	const chosenCreativeLabel = useMemo(() => {
-		if (!chosenCreativeUrl) return null;
+		if (!chosenCreativeUrl || paidSocialRoute) return null;
 		const match = allCreatives.find((cr) => cr.url === chosenCreativeUrl);
 		return match?.label ?? null;
-	}, [chosenCreativeUrl, allCreatives]);
+	}, [chosenCreativeUrl, allCreatives, paidSocialRoute]);
 
 	// Non-chosen creatives (the other options that were offered)
 	const otherCreatives = useMemo(() => {
-		if (!chosenCreativeUrl || allCreatives.length <= 1) return [];
+		if (!chosenCreativeUrl || paidSocialRoute || allCreatives.length <= 1) return [];
 		return allCreatives.filter((cr) => cr.url !== chosenCreativeUrl);
-	}, [chosenCreativeUrl, allCreatives]);
+	}, [chosenCreativeUrl, allCreatives, paidSocialRoute]);
 
 	// Assets: use the inProgress payload (practice's actual choices with quantities)
 	const submittedAssets = submissionNtf?.payload?.assets ?? merged.assets;
@@ -181,7 +196,7 @@ function LifecycleDetails({ campaign: c }: { campaign: Campaign }) {
 	if (notifications.length === 0) return null;
 
 	const hasAnyContent =
-		chosenCreativeUrl ||
+		shownCreativeUrl ||
 		creativeAnswer ||
 		hasSelectedAssets ||
 		submissionNote ||
@@ -265,19 +280,19 @@ function LifecycleDetails({ campaign: c }: { campaign: Campaign }) {
 					</Group>
 
 					{/* Chosen Creative — highlighted */}
-					{chosenCreativeUrl && (
+					{shownCreativeUrl && (
 						<Stack gap={6}>
 							<Group gap={6}>
 								<IconBrush size={14} color={T.colors.blue[5]} />
 								<Text size="xs" fw={600} c="gray.7">
-									Chosen Creative
+									{isPaidSocialAccompany ? "Campaign artwork" : "Chosen Creative"}
 								</Text>
 							</Group>
 							<Card p={6} radius="sm" withBorder style={{ borderColor: T.colors.blue[2] }}>
 								<Group gap="sm" align="center">
 									<Image
-										src={chosenCreativeUrl}
-										alt={chosenCreativeLabel ?? "Chosen creative"}
+										src={shownCreativeUrl}
+										alt={chosenCreativeLabel ?? (isPaidSocialAccompany ? "Campaign artwork" : "Chosen creative")}
 										radius="xs"
 										h={55}
 										w={75}
@@ -289,9 +304,11 @@ function LifecycleDetails({ campaign: c }: { campaign: Campaign }) {
 												{chosenCreativeLabel}
 											</Text>
 										)}
-										<Badge size="xs" color="blue" variant="light">
-											Selected
-										</Badge>
+										{!isPaidSocialAccompany && (
+											<Badge size="xs" color="blue" variant="light">
+												Selected
+											</Badge>
+										)}
 									</Stack>
 								</Group>
 							</Card>
@@ -520,10 +537,39 @@ const View = ({
 	const isAdd = mode === "add";
 	const T = useMantineTheme();
 	const isMobile = useIsMobile();
-	const { setState } = useContext(AppContext);
+	const { state: appState, setState } = useContext(AppContext);
 	const [editOpened, { open: openEdit, close: closeEdit }] =
 		useDisclosure(false);
 	const [addOpened, { toggle: toggleAddRaw }] = useDisclosure(false);
+
+	// Paid social: a paid social campaign shows its own status and results;
+	// another campaign in My Plan gets a "Paid social" line when it applies.
+	const paidSocial = usePaidSocial();
+	const isPaidSocial = isPaidSocialRow(c);
+	const paidSocialStatus = isPaidSocial ? paidSocial.statusFor(c) : null;
+	const paidSocialBrief = isPaidSocial
+		? paidSocial.briefForSelection(c.selection_id)
+		: undefined;
+	const paidSocialParent =
+		paidSocial.enabled &&
+		c.selected &&
+		!isPaidSocial &&
+		appState?.filters?.userSelectedTab === UserTabModes.Selected
+			? parentRefFromCampaign(c)
+			: null;
+	// Same conditions as PaidSocialRowExtras, so the heading never shows alone.
+	const paidSocialCheck = paidSocialParent
+		? paidSocial.canAccompany(paidSocialParent)
+		: null;
+	const paidSocialParentBriefState = paidSocialParent
+		? paidSocial.briefForParent(paidSocialParent.selectionId)?.state
+		: undefined;
+	const showPaidSocialLine =
+		!!paidSocialParent &&
+		(paidSocialParentBriefState === "submitted" ||
+			paidSocialParentBriefState === "draft" ||
+			!!paidSocialCheck?.ok ||
+			paidSocialCheck?.reason === "lead_time");
 	const addSectionRef = useRef<HTMLDivElement>(null);
 	const [previewImage, setPreviewImage] = useState<{
 		url: string;
@@ -602,8 +648,14 @@ const View = ({
 		toggleAddRaw();
 	};
 
+	// The Submit pop-up closes with the drawer as soon as the add has gone
+	// through. Left to the mutate call's own onSuccess it stayed on screen, its
+	// button spinning, until the add's confirmation emails had been sent.
 	const { mutate: addCampaignWithAssets, isPending: adding } =
-		useAddCampaignWithAssets(handleAddSuccess);
+		useAddCampaignWithAssets(() => {
+			setSubmitModalOpen(false);
+			handleAddSuccess();
+		});
 	const { mutate: deleteSelection, isPending: deleting } =
 		useDeleteSelection(handleAddSuccess);
 	const { mutate: submitDraft, isPending: submittingDraft } =
@@ -732,6 +784,7 @@ const View = ({
 		chosenCreative: string | null;
 		finalAssets: any;
 		note: string | null;
+		addPaidSocial?: boolean;
 	}) => {
 		if (!c.selection_id) return;
 		submitDraft(
@@ -741,6 +794,7 @@ const View = ({
 				assets: result.finalAssets,
 				note: result.note,
 				campaignName: c.name,
+				addPaidSocial: result.addPaidSocial,
 			},
 			{
 				onSuccess: () => setDraftSubmitOpen(false),
@@ -754,6 +808,7 @@ const View = ({
 		chosenCreative: string | null;
 		finalAssets: any;
 		note: string | null;
+		addPaidSocial?: boolean;
 	}) => {
 		if (!c.id) return;
 
@@ -769,11 +824,11 @@ const View = ({
 				campaignName: c.name,
 				campaignCategory: c.category,
 				isBespoke: false,
+				addPaidSocial: result.addPaidSocial,
 			},
 			{
-				onSuccess: () => {
-					setSubmitModalOpen(false);
-				},
+				// Success is handled where the hook is set up (it closes this
+				// pop-up and the drawer straight away).
 				onError: (e: any) => {
 					toast.error(e?.message ?? "Could not submit campaign");
 				},
@@ -800,12 +855,18 @@ const View = ({
 				size={isMobile ? "100%" : "32rem"}
 				opened={opened}
 				onClose={closeDrawer}
+				// Escape closes a paid social overlay opened over this drawer, not the drawer.
+				closeOnEscape={!paidSocial.overlayOpen}
 				title={
 					<Flex align={"center"} gap={5}>
 						<Text fz={"h4"} fw={600}>
 							{c.name}
 						</Text>
-						<Status status={c.status} />
+						{paidSocialStatus ? (
+							<PaidSocialStatus status={paidSocialStatus} />
+						) : (
+							<Status status={c.status} />
+						)}
 					</Flex>
 				}
 				position="right"
@@ -866,6 +927,18 @@ const View = ({
 								: `${formatRecurringWindow(c.availability)} (every year)`}
 						</Text>
 					</Stack>
+
+					{showPaidSocialLine && (
+						<Stack gap={5}>
+							<Text size="sm" fw={700} c="gray.9">
+								Paid social
+							</Text>
+							<PaidSocialRowExtras
+								parent={paidSocialParent}
+								variant="card"
+							/>
+						</Stack>
+					)}
 
 					{isCatalog && (c.bookings?.length ?? 0) > 0 && (
 						<Stack gap={5}>
@@ -1000,6 +1073,14 @@ const View = ({
 								{c.description}
 							</Text>
 						</>
+					)}
+
+					{isPaidSocial && c.selected && (
+						<PaidSocialResults
+							results={paidSocialBrief?.results ?? null}
+							updatedAt={paidSocialBrief?.results_updated_at ?? null}
+							didNotRun={paidSocialStatus?.key === "ended"}
+						/>
 					)}
 
 					{/* Lifecycle Details — only for selected campaigns beyond onPlan */}
@@ -1353,9 +1434,16 @@ const View = ({
 				toDate={campaign.dateRange.to}
 				// A new booking starts from the catalog's current assets, not
 				// another year's booking.
-				assets={filterToAdminCuratedAssets(c.catalog_assets ?? c.assets)}
+				assets={filterToAdminCuratedAssets(c.catalog_assets ?? c.assets, {
+					hidePaidSocialLine: paidSocial.enabled,
+				})}
 				creatives={validCreativesForAdd}
 				preselectAssets={false}
+				paidSocialCandidate={{
+					campaignId: c.id ?? null,
+					isBespoke: false,
+					to: campaign.dateRange.to,
+				}}
 				loading={adding}
 				submitLabel="Submit Campaign"
 				onSubmit={handleSubmitWithAssets}
@@ -1370,9 +1458,16 @@ const View = ({
 				description={c.description ?? null}
 				fromDate={c.selection_from_date ?? null}
 				toDate={c.selection_to_date ?? null}
-				assets={filterToAdminCuratedAssets(c.assets)}
+				assets={filterToAdminCuratedAssets(c.assets, {
+					hidePaidSocialLine: paidSocial.enabled,
+				})}
 				creatives={validCreativesForAdd}
 				preselectAssets={false}
+				paidSocialCandidate={{
+					campaignId: c.id ?? null,
+					isBespoke: false,
+					to: c.selection_to_date ?? null,
+				}}
 				loading={submittingDraft}
 				submitLabel="Send to Design Team"
 				onSubmit={handleSubmitDraft}

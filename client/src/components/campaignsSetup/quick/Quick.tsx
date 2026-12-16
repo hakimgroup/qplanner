@@ -45,7 +45,7 @@ enum Tiers {
 const Quick = () => {
 	const T = useMantineTheme();
 	const isMobile = useIsMobile();
-	const { state, setState } = useContext(AppContext);
+	const { state, setState, unfilteredCampaigns } = useContext(AppContext);
 	const { activePracticeName } = usePractice();
 	const { goodIds, betterIds, bestIds, availabilityById, loading, refresh } =
 		useTiers();
@@ -73,9 +73,11 @@ const Quick = () => {
 	const { mutate: bulkAdd, isPending: adding } = useBulkAddCampaignsWithAssets();
 
 	// Derive tier counts from the live catalog so the badges + bullets always
-	// match the IDs that will actually be added.
+	// match the IDs that will actually be added. Every loaded campaign, not
+	// only the ones the page's filters leave on screen: a filter must not
+	// make a tier look smaller than what the add will book.
 	const tierCounts = useMemo(() => {
-		const catalog = (state?.allCampaigns?.data ?? []) as Campaign[];
+		const catalog = (unfilteredCampaigns ?? state?.allCampaigns?.data ?? []) as Campaign[];
 		const byId = new Map(catalog.map((c) => [String(c.id), c]));
 		const compute = (ids: string[]) => {
 			const inTier = ids
@@ -99,7 +101,7 @@ const Quick = () => {
 			[Tiers.Better]: compute(tierIds[Tiers.Better]),
 			[Tiers.Best]: compute(tierIds[Tiers.Best]),
 		} as const;
-	}, [state?.allCampaigns?.data, tierIds]);
+	}, [unfilteredCampaigns, state?.allCampaigns?.data, tierIds]);
 
 	const pluralize = (n: number, word: string) =>
 		`${n} ${word}${n === 1 ? "" : "s"}`;

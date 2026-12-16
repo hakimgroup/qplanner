@@ -23,6 +23,7 @@ import CampaignSelectorCalendar from "@/components/campaignSelector/calendar/Cam
 // banner. Re-enable by swapping <InspirationBanner /> back to <Banners /> below.
 // import Banners from "@/components/videoBanner/Banners";
 import InspirationBanner from "@/components/inspirationBanner/InspirationBanner";
+import PaidSocialBanner from "@/paidSocial/components/PaidSocialBanner";
 import { usePractice } from "@/shared/PracticeProvider";
 import CopyPracticeCampaigns from "@/components/practiceSelector/CopyPracticeCampaigns";
 import { updateState } from "@/shared/shared.utilities";
@@ -122,6 +123,7 @@ export function DashboardContent({ isMobile, onOpenFilters }: DashboardContentPr
 	return (
 		<Paper pt={10} h="100%">
 			<Stack gap={25}>
+					<PaidSocialBanner />
 					<InspirationBanner />
 				<StyledTabs
 					value={filters.userSelectedTab}

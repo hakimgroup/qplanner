@@ -43,6 +43,24 @@ export interface BespokeBrief {
 	on_the_day?: string;
 	date_slots?: DateSlot[];
 	pr?: boolean;
+
+	// ── Guided journeys (paid social first) ──────────────────
+	/** Set by a guided journey; the brief view renders `flow.sections`. */
+	flow?: BriefFlow;
+}
+
+/**
+ * Generic answers block written by a guided journey (e.g. paid social).
+ * `sections` is what people read (plain string values); `data` is the raw
+ * answers for machines. Later journeys reuse this shape with their own `type`.
+ */
+export interface BriefFlow {
+	type: string;
+	version?: number;
+	label?: string;
+	sections?: { title: string; items: { label: string; value: string }[] }[];
+	data?: Record<string, unknown>;
+	[key: string]: unknown;
 }
 
 /** One row of the event deliverables catalog (get_event_deliverables). */

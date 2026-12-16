@@ -21,6 +21,13 @@ import { IconEdit } from "@tabler/icons-react";
 import { startCase } from "lodash";
 import AdminRequestAssetsButton from "@/components/assets/AdminRequestAssetsButton";
 import { useToggleCampaignHidden } from "@/hooks/campaign.hooks";
+import {
+  usePaidSocialAdminMeta,
+  usePaidSocialExcludedCampaigns,
+  useSetPaidSocialCampaignExcluded,
+} from "@/paidSocial/paidSocial.hooks";
+import { useAuth } from "@/shared/AuthProvider";
+import { UserRoles } from "@/shared/shared.models";
 
 export type CampaignRow = {
   id: string;
@@ -35,6 +42,10 @@ export type CampaignRow = {
   hidden?: boolean;
   updated_at?: string;
 };
+
+// Stable while the paid social tag list is loading or unavailable, so the
+// memoised columns below do not rebuild on every render.
+const NO_EXCLUDED_IDS: string[] = [];
 
 export type CampaignsTableHandle = {
   exportCsv: TableHandle["exportCsv"];
@@ -55,6 +66,26 @@ const CampaignsTable = forwardRef<
   const selectedIdsRef = useRef<string[]>([]);
   const { mutate: toggleHidden, isPending: togglingHidden } =
     useToggleCampaignHidden();
+
+  // Paid social "not for paid social" tag. Gated like the sidebar link:
+  // super admins always, other admins once it is on for everyone. The column
+  // only shows once the tag list has loaded, so a missing SQL function hides
+  // it instead of showing every campaign as "On".
+  const { role } = useAuth();
+  const { data: paidSocialMeta } = usePaidSocialAdminMeta();
+  const canSeePaidSocial =
+    role === UserRoles.SuperAdmin || paidSocialMeta?.enabled_for === "all";
+  const excludedQuery = usePaidSocialExcludedCampaigns({
+    enabled: canSeePaidSocial,
+  });
+  const showPaidSocialCol = canSeePaidSocial && excludedQuery.isSuccess;
+  const excludedIds = showPaidSocialCol ? excludedQuery.data : NO_EXCLUDED_IDS;
+  const excludedSet = useMemo(
+    () => new Set(Array.isArray(excludedIds) ? excludedIds : []),
+    [excludedIds]
+  );
+  const { mutate: setExcluded, isPending: settingExcluded } =
+    useSetPaidSocialCampaignExcluded();
 
   useImperativeHandle(ref, () => ({
     exportCsv: (opts) => tableRef.current?.exportCsv?.(opts),
@@ -203,6 +234,53 @@ const CampaignsTable = forwardRef<
       },
     },
 
+    // Left out entirely (not just hidden) when the tag list is unavailable,
+    // so the CSV export stays exactly as it was.
+    ...(showPaidSocialCol
+      ? [
+          {
+            colId: "paidSocial",
+            headerName: "Paid social",
+            width: 130,
+            minWidth: 120,
+            sortable: false,
+            filter: false,
+            valueGetter: ({ data }: { data?: CampaignRow }) =>
+              data?.id && excludedSet.has(data.id) ? "Off" : "On",
+            cellRenderer: ({ data }: { data: CampaignRow }) => {
+              if (!data?.id) return null;
+              const excluded = excludedSet.has(data.id);
+              return (
+                <Tooltip
+                  label={
+                    excluded
+                      ? "Not for paid social — flip on to let practices add paid social to it"
+                      : "Practices can add paid social to it — flip off to tag it \"not for paid social\""
+                  }
+                  withArrow
+                >
+                  <Switch
+                    size="sm"
+                    color="violet"
+                    checked={!excluded}
+                    disabled={settingExcluded}
+                    onLabel="On"
+                    offLabel="Off"
+                    aria-label={`Paid social for ${data.name ?? "this campaign"}`}
+                    onChange={(e) =>
+                      setExcluded({
+                        campaignId: data.id,
+                        excluded: !e.currentTarget.checked,
+                      })
+                    }
+                  />
+                </Tooltip>
+              );
+            },
+          } as ColDef,
+        ]
+      : []),
+
     {
       field: "actions",
       headerName: "Actions",
@@ -244,7 +322,16 @@ const CampaignsTable = forwardRef<
         </Flex>
       ),
     },
-  ], [T.blue, onEdit, toggleHidden, togglingHidden]);
+  ], [
+    T.blue,
+    onEdit,
+    toggleHidden,
+    togglingHidden,
+    showPaidSocialCol,
+    excludedSet,
+    setExcluded,
+    settingExcluded,
+  ]);
 
   return (
     <Table
